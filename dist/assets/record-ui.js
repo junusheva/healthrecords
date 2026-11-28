@@ -56,9 +56,9 @@ export function configureRecordUI({getState,commit,notify,openDialog,openRecord,
   const clinical={sourceKind:record.clinical?.sourceKind||'',clinic:fields.clinic.value,clinician:fields.clinician.value,specialty:fields.specialty.value,date:fields['clinical-date'].value};
   for(const key of CLINICAL_LISTS)clinical[key]=fields['clinical-'+key].value;
   const input={title:fields.title.value,topic:fields.topic.value,kind:fields.kind.value,eventDate:fields.date.value,text:fields.text.value,notes:fields.notes.value,clinical};
-  const id=activeId,message=form.querySelector('#notes-status'),save=form.querySelector('button[type=submit]');busy=true;save.disabled=true;
+  const id=activeId,message=form.querySelector('#notes-status'),controls=[...form.querySelectorAll('input,textarea,select,button'),...actions.querySelectorAll('button')];busy=true;controls.forEach(control=>control.disabled=true);
   try{await commit(updateArchiveRecord(getState(),id,input));if(dialog.open&&activeId===id){openRecord(id);status.textContent=t('Сохранено в Cloudflare R2','Saved in Cloudflare R2');}else notify(t('Запись сохранена.','Record saved.'));}
-  catch(error){message.textContent=translateUI(error.message);notify(translateUI(error.message));}finally{busy=false;save.disabled=false;}
+  catch(error){message.textContent=translateUI(error.message);notify(translateUI(error.message));}finally{busy=false;controls.forEach(control=>control.disabled=false);}
  });
  function renderTrash(content){
   const records=(getState().records||[]).filter(isTrashed).sort((a,b)=>b.deletedAt.localeCompare(a.deletedAt));
