@@ -44,6 +44,8 @@ Object.assign(RU,{'Trash':'Корзина','Record not found.':'Запись н�
 
 Object.assign(RU,{'1 record imported':'Импортировано записей: 1','Your records are in Trash.':'Твои записи в корзине.','Restore a record to return it to your archive.':'Восстанови запись, чтобы вернуть её в архив.','Open Trash':'Открыть корзину'});
 
+Object.assign(RU,{'Open navigation':'Открыть меню','Please enable JavaScript to search and organize this library.':'Включи JavaScript, чтобы искать и упорядочивать записи.'});
+
 export function translateUI(text) {
  if(language!=='ru')return text;
  const value=String(text), trimmed=value.trim();
@@ -91,7 +93,7 @@ export function configureLanguage(snapshot,onChange) {
   while((node=walker.nextNode())){
    if(excluded(node)||!node.nodeValue?.trim())continue;
    const previous=texts.get(node),current=node.nodeValue;
-   const original=previous&&current===previous.last?previous.original:current;
+   const original=previous?(current===previous.last?previous.original:current):(node.parentElement?.getAttribute('data-i18n')||current);
    const translated=translateUI(original);
    texts.set(node,{original,last:translated});
    if(current!==translated)node.nodeValue=translated;
@@ -101,7 +103,7 @@ export function configureLanguage(snapshot,onChange) {
    const previous=attributes.get(element)||{};
    for(const name of ['aria-label','placeholder','title']){
     const current=element.getAttribute(name);if(current===null)continue;
-    const known=previous[name],original=known&&current===known.last?known.original:current;
+    const known=previous[name],original=known?(current===known.last?known.original:current):(element.getAttribute('data-i18n-'+name)||current);
     const translated=translateUI(original);previous[name]={original,last:translated};
     if(current!==translated)element.setAttribute(name,translated);
    }
