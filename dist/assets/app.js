@@ -644,6 +644,9 @@ $('#backup-button').addEventListener('click',() => {
 $('#record-save').addEventListener('click',async () => { const button = $('#record-save'); button.disabled = true; try { await toggleSaved(activeRecordId); } catch(error) { notify(error.message); } finally { button.disabled = false; } });
 
 async function initialize() {
+  const translations={};
+  for(const spec of [...METRIC_SPECS,...CHECKUP_SPECS])translations[spec.name]=spec.nameRu;
+  languageController=configureLanguage({translationsRu:translations},()=>render());
   try {
     let snapshot;
     if(cloud.available)snapshot=await cloud.load();
@@ -666,9 +669,7 @@ async function initialize() {
     if(legacy){await new Promise((resolve,reject)=>{const transaction=database.transaction('library','readwrite');transaction.objectStore('library').delete('state');transaction.oncomplete=resolve;transaction.onerror=()=>reject(transaction.error);});database.close();database=undefined;}
     }
   }catch(error){const status=$('#cloud-status');if(status)status.textContent=error.message;notify(error.message);}
-  const translations={...state.translationsRu};
-  for(const spec of [...METRIC_SPECS,...CHECKUP_SPECS])translations[spec.name]=spec.nameRu;
-  languageController=configureLanguage({translationsRu:translations},()=>render());
+  languageController.register(state.translationsRu||{});
   navigate(); render();languageController.apply();
 }
 configureIntake({getState:()=>state,commit,uploadImages:async images=>(await cloud.migrateImages({records:[{attachments:images}]})).records[0].attachments,openDialog,notify,getLanguage,todayDate,onSaved:id=>{activeTopic='all';$('#search').value='';location.hash='library';openRecord(id);}});
