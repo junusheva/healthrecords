@@ -18,7 +18,7 @@ export function enrichArchive(seed,stored){
  const previous=new Map(parseTelegramJSON(stored).records.map(record=>[record.id,record]));
  const records=seed.records.map(record=>{
   const old=previous.get(record.id);previous.delete(record.id);
-  return old?{...record,...old,clinical:record.clinical,attachments:record.attachments,annotation:record.annotation,eventDate:record.eventDate,dateNote:record.dateNote}:record;
+  return old?old.editedAt?{...record,...old}:{...record,...old,clinical:record.clinical,attachments:record.attachments,annotation:record.annotation,eventDate:record.eventDate,dateNote:record.dateNote}:record;
  });
  records.push(...previous.values());
  return {...stored,...seed,...mergeCareData(stored,seed,new Date(Date.now()+86400000).toISOString().slice(0,10)),records,manualMeasurements:stored.manualMeasurements||[],manualCheckups:stored.manualCheckups||[],cadenceOverrides:stored.cadenceOverrides||{}};
