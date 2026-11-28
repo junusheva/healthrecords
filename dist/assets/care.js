@@ -1,3 +1,4 @@
+import {visibleLinkedEntry} from './records.js';
 export const CARE_REVIEWED='2026-11-27';
 export const CARE_ITEMS=[
  {id:'influenza',kind:'vaccine',name:'Influenza',nameRu:'Грипп',recurring:true,source:'https://www.who.int/teams/global-influenza-programme/vaccines/vaccine-use',authority:'WHO',authorityRu:'ВОЗ',guidance:'Annual vaccination is a WHO priority for health workers, older adults, pregnant women and people with certain chronic conditions. Timing follows the local influenza season.',guidanceRu:'Ежегодная вакцинация — приоритет ВОЗ для медработников, пожилых людей, беременных и людей с некоторыми хроническими заболеваниями. Срок выбирают с учётом местного сезона гриппа.',interval:{amount:1,unit:'years'}},
@@ -24,7 +25,7 @@ export function validateCareEvent(input,today){
  if(input.sourceId)value.sourceId=String(input.sourceId).slice(0,200);
  return value;
 }
-export function careEvents(archive,item){return (archive.careEvents||[]).filter(event=>CARE_ITEMS.some(spec=>spec.id===event.item)&&careDateValid(event.date)&&['done','planned'].includes(event.status)&&(!item||event.item===item)).sort((a,b)=>b.date.localeCompare(a.date));}
+export function careEvents(archive,item){return (archive.careEvents||[]).map(event=>visibleLinkedEntry(archive,event)).filter(event=>event&&CARE_ITEMS.some(spec=>spec.id===event.item)&&careDateValid(event.date)&&['done','planned'].includes(event.status)&&(!item||event.item===item)).sort((a,b)=>b.date.localeCompare(a.date));}
 export function careLastDone(archive,item){return careEvents(archive,item).find(event=>event.status==='done')||null;}
 export function careInterval(archive,item){
  const overrides=archive.careCadenceOverrides||{};

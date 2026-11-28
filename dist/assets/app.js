@@ -1,5 +1,7 @@
 import {configureIntake} from './intake-ui.js';
 import {configureCareUI} from './care-ui.js';
+import {configureRecordUI} from './record-ui.js';
+import {activeRecords,archiveProjection,isTrashed} from './records.js';
 import {mergeCareData} from './care.js';
 import {createCloudArchive,mergeLegacyArchive} from './cloud.js';
 import { TOPICS, topicById, normalizeRecord, parseTelegramJSON, mergeRecords, filterRecords, safeUrl, safeAssetPath, cleanTitle, normalize, parseExportDate, safeLocalImageData } from './core.js';
@@ -11,6 +13,7 @@ const paths = {
   grid:'<rect x="4" y="4" width="6" height="6" rx="1.4"/><rect x="14" y="4" width="6" height="6" rx="1.4"/><rect x="4" y="14" width="6" height="6" rx="1.4"/><rect x="14" y="14" width="6" height="6" rx="1.4"/>',
   calendar:'<rect x="4" y="6" width="16" height="15" rx="2"/><path d="M8 3v6M16 3v6M4 11h16M8 15h3M8 18h6"/>',
   bookmark:'<path d="M6 4h12v17l-6-4-6 4z"/>',
+  trash:'<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/>',
   telegram:'<path d="m3 11 18-7-4 17-6-6-4 3v-5zM7 13 18 7M11 15l7-8"/>',
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
   upload:'<path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/>',
@@ -44,7 +47,7 @@ const el = (tag, className, text) => {
 function hydrateIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon)); }
 hydrateIcons();
 
-const viewTitles = { overview:'At a glance', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later' };
+const viewTitles = { overview:'At a glance', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
 let state = { schemaVersion:1, channel:{name:'Telegram archive'}, records:[] };
 let database;
 let view = 'overview';
@@ -99,8 +102,8 @@ const todayDate=()=>{const date=new Date();return `${date.getFullYear()}-${Strin
 const formatNumber=value=>new Intl.NumberFormat(getLanguage()==='ru'?'ru-RU':'en-GB',{maximumFractionDigits:3}).format(value);
 const elapsedLabel=date=>{const days=daysSince(date,todayDate());return days===null?'Date unavailable':getLanguage()==='ru'?`${days} дн. назад`:`${days} days ago`;};
 const countLabel = count => `${count.toLocaleString()} ${count === 1 ? 'record' : 'records'}`;
-const countsByTopic = () => Object.fromEntries(TOPICS.map(topic => [topic.id, state.records.filter(record => record.topic === topic.id).length]));
-const findRecord = reference => state.records.find(record => record.id === String(reference) || record.messageId === String(reference));
+const countsByTopic = () => Object.fromEntries(TOPICS.map(topic => [topic.id, activeRecords(state).filter(record => record.topic === topic.id).length]));
+const findRecord = reference => activeRecords(state).find(record => record.id === String(reference) || record.messageId === String(reference));
 const recordDate = record => record.eventDate || record.date;
 const localImageURLs=new Map();
 function attachmentURL(attachment) {
@@ -109,7 +112,7 @@ function attachmentURL(attachment) {
  return localImageURLs.get(data);
 }
 window.addEventListener('beforeunload',()=>{for(const url of localImageURLs.values())URL.revokeObjectURL(url);});
-const allDocuments = () => state.records.flatMap(record => record.attachments.map((attachment,index) => ({record,attachment,index})));
+const allDocuments = () => activeRecords(state).flatMap(record => record.attachments.map((attachment,index) => ({record,attachment,index})));
 function sourceButtons(references, className = 'source-buttons') {
   const container = el('div',className);
   [...new Set(references || [])].forEach(reference => {
@@ -122,21 +125,23 @@ function sourceButtons(references, className = 'source-buttons') {
 }
 
 const careUI=configureCareUI({getState:()=>state,commit,notify,todayDate,getLanguage,openDialog,sourceButtons});
+const recordUI=configureRecordUI({getState:()=>state,commit,notify,openDialog,openRecord,getLanguage});
 function render() {
-  const saved = state.records.filter(record => record.saved).length;
+  const records=activeRecords(state),saved = records.filter(record => record.saved).length;
   const counts = countsByTopic();
-  $('#stat-records').textContent = state.records.length.toLocaleString();
-  $('#stat-documents').textContent = (state.coverage?.originalAttachments!=null?state.coverage.originalAttachments+state.records.filter(r=>r.origin==='manual').reduce((n,r)=>n+r.attachments.length,0):allDocuments().length).toLocaleString();
+  $('#stat-records').textContent = records.length.toLocaleString();
+  $('#stat-documents').textContent = new Set(allDocuments().map(({attachment})=>attachment.url||attachment.name)).size.toLocaleString();
   $('#stat-careareas').textContent = Object.values(counts).filter(Boolean).length;
-  $('#nav-total').textContent = state.records.length.toLocaleString();
+  $('#nav-total').textContent = records.length.toLocaleString();
+  $('#nav-trash').textContent = state.records.filter(isTrashed).length.toLocaleString();
   $('#nav-saved').textContent = saved.toLocaleString();
-  $('#source-status').textContent = state.records.length ? `${countLabel(state.records.length)} imported` : 'Waiting for an export';
+  $('#source-status').textContent = state.records.length ? `${countLabel(records.length)} imported` : 'Waiting for an export';
   $('#backup-button').disabled = !state.records.length;
   $('.source-panel strong').textContent = state.channel.name || 'Telegram archive';
   $('#archive-range').textContent = state.coverage ? `${readableDate(state.coverage.firstPosted)} — ${readableDate(state.coverage.lastPosted)} · Telegram archive` : '';
   const sidebarTopics = $('#sidebar-topics');
   sidebarTopics.replaceChildren();
-  if (state.records.length) {
+  if (records.length) {
     sidebarTopics.append(el('div', 'space-label', 'BROWSE TOPICS'));
     TOPICS.filter(topic => counts[topic.id]).slice(0,4).forEach(topic => {
       const button = el('button', 'nav-item sidebar-topic');
@@ -160,14 +165,14 @@ function renderCollection() {
   $('#breadcrumb-current').textContent = title;
   $('#collection-title').textContent = title;
   $('#section-eyebrow').textContent = view === 'metrics'?'TRACK YOUR RESULTS':view === 'checkups'?'LAST VISITS, IN CONTEXT':view === 'topics' ? 'FIND THE CONNECTIONS' : view === 'timeline' ? 'THROUGH THE YEARS' : view === 'saved' ? 'KEEP IT CLOSE' : view === 'overview' ? 'CONNECTED TO YOUR ORIGINAL RECORDS' : view === 'treatments' ? 'DATED MENTIONS, IN CONTEXT' : 'YOUR COLLECTION';
-  $('#display-options').hidden = ['overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene'].includes(view);
-  $('#collection-toolbar').hidden = ['topics','overview','metrics','checkups','vaccinations','hygiene'].includes(view);
+  $('#display-options').hidden = ['overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
+  $('#collection-toolbar').hidden = ['topics','overview','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
   $('#sort').closest('label').hidden = ['treatments','timeline'].includes(view);
   $('#search').placeholder = view === 'documents' ? 'Search report text, document titles, and topics…' : view === 'treatments' ? 'Search medication names and history…' : 'Search your notes, documents, and topics…';
   const filterRow = $('#filter-row');
   filterRow.replaceChildren();
   const counts = countsByTopic();
-  if (!['topics','overview','treatments','metrics','checkups','vaccinations','hygiene'].includes(view) && state.records.length) {
+  if (!['topics','overview','treatments','metrics','checkups','vaccinations','hygiene','trash'].includes(view) && activeRecords(state).length) {
     const items = [{ id:'all', name:'All topics' }, ...TOPICS.filter(topic => counts[topic.id])];
     items.forEach(topic => {
       const button = el('button', `filter-chip${activeTopic === topic.id ? ' active' : ''}`, topic.name);
@@ -180,8 +185,9 @@ function renderCollection() {
   const content = $('#collection-content');
   content.replaceChildren();
   $('#results-summary').textContent = '';
+  if(view==='trash'){recordUI.renderTrash(content);return;}
   if(view==='vaccinations'||view==='hygiene'){careUI.render(content,view==='vaccinations'?'vaccine':'hygiene');return;}
-  if (!state.records.length) { content.append(emptyLibrary()); return; }
+  if (!activeRecords(state).length) {if(state.records.some(isTrashed)){const empty=el('div','empty-state'),link=el('a','button button-secondary','Open Trash');link.href='#trash';empty.append(el('h3','','Your records are in Trash.'),el('p','','Restore a record to return it to your archive.'),link);content.append(empty);}else content.append(emptyLibrary());return;}
   if (view === 'metrics') {renderMetrics(content);return;}
   if (view === 'checkups') {renderCheckups(content);return;}
   if (view === 'overview') { renderOverview(content); return; }
@@ -213,7 +219,7 @@ function renderCollection() {
   }
   const visible = filtered.slice(0, pageLimit);
   if (activeTopic !== 'all' && !$('#search').value.trim() && view === 'library') {
-    const profile = state.topicProfiles?.[activeTopic];
+    const profile = archiveProjection(state).topicProfiles?.[activeTopic];
     if (profile?.length) {
       const panel = el('section','care-profile');
       panel.append(el('div','eyebrow','THE HISTORY IN CONTEXT'));
@@ -244,6 +250,7 @@ function renderCollection() {
   }
 }
 function renderOverview(content) {
+  const archive=archiveProjection(state);
   const heading = el('div','overview-intro');
   heading.append(el('p','','A connected view of the history you’ve recorded. Open any source number to read the full original note.'));
   if(state.coverage?.snapshotDate)heading.append(el('span','snapshot-badge',readableDate(state.coverage.snapshotDate)));
@@ -251,18 +258,18 @@ function renderOverview(content) {
   const actions=el('div','overview-actions');
   for(const [route,label,symbol] of [['metrics','Track your health indicators','flask'],['checkups','See visits and screenings','calendar'],['vaccinations','Vaccination calendar','calendar'],['hygiene','Replacement reminders','leaf']]){const link=el('a','overview-action');link.href='#'+route;const image=el('span');image.innerHTML=icon(symbol);link.append(image,el('strong','',label));actions.append(link);}content.append(actions);
   const latest = el('section','latest-panel');
-  const recent=[...state.records].sort((a,b)=>String(recordDate(b)).localeCompare(String(recordDate(a)))).slice(0,2);
+  const recent=[...archive.records].sort((a,b)=>String(recordDate(b)).localeCompare(String(recordDate(a)))).slice(0,2);
   const latestHeader=el('div','panel-heading');latestHeader.append(el('h3','','Your latest detailed notes'));
   latest.append(latestHeader);
   const latestGrid=el('div','latest-grid');
   recent.forEach(record=>{const topic=topicById(record.topic);const item=el('button','latest-record');item.type='button';const symbol=el('span','stat-icon '+topic.color);symbol.innerHTML=icon(topic.icon);item.append(symbol,el('span','latest-date',readableDate(recordDate(record))),el('strong','',record.title),el('span','latest-source',record.origin==='manual'?'Source record':`Original note #${record.messageId} · posted ${readableDate(record.date)}`));item.addEventListener('click',()=>openRecord(record.id));latestGrid.append(item);});
   latest.append(latestGrid);content.append(latest);
   const grid=el('div','overview-grid');
-  (state.overview || []).forEach(item=>{const topic=topicById(item.topic);const panel=el('article','overview-card');const symbol=el('span',`stat-icon ${topic.color}`);symbol.innerHTML=icon(topic.icon);panel.append(symbol,el('h3','',item.title),el('p','',item.text),sourceButtons(item.sourceIds));const button=el('button','text-link','Explore this care area');button.type='button';button.addEventListener('click',()=>chooseTopic(item.topic));panel.append(button);grid.append(panel);});
+  (archive.overview || []).forEach(item=>{const topic=topicById(item.topic);const panel=el('article','overview-card');const symbol=el('span',`stat-icon ${topic.color}`);symbol.innerHTML=icon(topic.icon);panel.append(symbol,el('h3','',item.title),el('p','',item.text),sourceButtons(item.sourceIds));const button=el('button','text-link','Explore this care area');button.type='button';button.addEventListener('click',()=>chooseTopic(item.topic));panel.append(button);grid.append(panel);});
   content.append(grid);
   const labs=el('section','lab-section');
   labs.append(el('div','eyebrow','FROM THE ORIGINAL LABORATORY REPORTS'),el('h3','','Results, over time'),el('p','archive-note','Dates below are sample dates. Values, units, and reference intervals are preserved from each report. No treatment changes are inferred from them.'));
-  (state.labPanels || []).forEach(panel=>{
+  (archive.labPanels || []).forEach(panel=>{
     const section=el('section','lab-panel');section.append(el('h4','',panel.title),el('p','',panel.description));
     const scroll=el('div','table-scroll');const table=el('table','results-table');const caption=el('caption','sr-only',panel.title+' laboratory history');table.append(caption);
     const header=el('tr');[(panel.rows[0]?.analyte?'Test':'Sample date'),'Result','Reference interval','Source'].forEach(label=>{const cell=el('th','',label);cell.scope='col';header.append(cell);});const head=el('thead');head.append(header);table.append(head);
@@ -289,9 +296,10 @@ function renderDocuments(content) {
   if(documents.length>pageLimit){const more=el('button','button button-secondary more-button','Show more documents');more.type='button';more.addEventListener('click',()=>{pageLimit+=60;renderCollection();});content.append(more);}
 }
 function renderTreatments(content) {
+  const archive=archiveProjection(state);
   content.append(el('p','archive-note treatment-intro','This is a history of what the records mention. Entries distinguish taking a medicine, a clinician’s plan, and documented discontinuation. They do not establish a current medication list.'));
   const words=normalize($('#search').value).trim().split(/\s+/).filter(Boolean);
-  const treatments=(state.treatments || []).filter(item=>words.every(word=>normalize(`${item.name} ${item.latest} ${item.history}`).includes(word)));
+  const treatments=(archive.treatments || []).filter(item=>words.every(word=>normalize(`${item.name} ${item.latest} ${item.history}`).includes(word)));
   $('#results-summary').textContent=`${treatments.length} medication and supplement histories`;
   const list=el('div','treatment-list');
   treatments.forEach(item=>{const topic=topicById(item.topic);const panel=el('article','treatment-card');const heading=el('div','treatment-heading');const symbol=el('span',`stat-icon ${topic.color}`);symbol.innerHTML=icon('pill');heading.append(symbol,el('h3','',item.name));panel.append(heading,el('p','treatment-latest',item.latest),el('p','',item.history),sourceButtons(item.sourceIds));list.append(panel);});
@@ -364,10 +372,11 @@ function drawMetricChart(spec,series) {
   return svg;
 }
 function renderCheckups(content) {
+  const archive=archiveProjection(state);
   const header=el('div','tracking-heading');header.append(el('p','','These are the latest documented dates in this archive. A later visit may simply be missing from the records.'));const add=el('button','button button-primary','Add a visit');add.type='button';add.addEventListener('click',()=>openTrackingForm('checkup'));header.append(add);content.append(header,el('p','archive-note','General screening intervals depend on age, test result, and risk group. A clinician’s individual plan is shown separately.'));
   const grid=el('div','checkup-grid');
   CHECKUP_SPECS.forEach(spec=>{
-    spec={...spec,...state.checkupPlans?.[spec.id]};
+    spec={...spec,...archive.checkupPlans?.[spec.id]};
     const history=checkupHistory(state,spec.id),last=history[0];const card=el('article','checkup-card');const title=el('div','checkup-heading');const symbol=el('span','stat-icon blue');symbol.innerHTML=icon(spec.icon);title.append(symbol,el('h3','',localized(spec,'name')));card.append(title);
     if(last){const recency=el('div','checkup-recency');recency.append(el('span','guidance-label','Last recorded date'),el('strong','',readableDate(last.date)),el('span','elapsed-time',elapsedLabel(last.date)));card.append(recency);if(last.sourceIds?.length)card.append(sourceButtons(last.sourceIds));else card.append(el('span','manual-label','Manual entry'));if(last.note)card.append(el('p','archive-note',last.note));}
     else card.append(el('p','archive-note','No visits recorded yet.'));
@@ -486,13 +495,14 @@ function openRecord(id) {
   if(record.eventDate && record.date?.slice(0,10)!==record.eventDate)$('#record-meta').append(el('span','posted-label',`Posted ${readableDate(record.date)}`));
   renderTextWithLinks($('#record-body'), record.text || 'This message contains an attachment.');
   if(Object.keys(record.clinical||{}).length){
-   const clinical=el('section','clinical-facts');clinical.append(el('h3','','Extracted medical information'));
+   const clinical=el('section','clinical-facts');clinical.append(el('h3','',translateUI('Extracted medical information')));
    const metadata=[record.clinical.clinic,record.clinical.clinician,record.clinical.specialty].filter(Boolean);if(metadata.length)clinical.append(el('p','clinical-meta',metadata.join(' · ')));
    for(const [key,label]of [['findings','Symptoms and findings'],['assessments','Diagnosis in the source'],['prescriptions','Historical prescriptions'],['procedures','Completed procedures'],['recommendations','Clinician’s recommendations'],['uncertain','Needs checking']])if(record.clinical[key]?.length){
-    const group=el('div','clinical-group'+(key==='uncertain'?' clinical-uncertain':''));group.append(el('h4','',label));const list=el('ul');record.clinical[key].forEach(text=>{const item=el('li','',text);item.dataset.noTranslate='';list.append(item);});group.append(list);clinical.append(group);
+    const group=el('div','clinical-group'+(key==='uncertain'?' clinical-uncertain':''));group.append(el('h4','',translateUI(label)));const list=el('ul');record.clinical[key].forEach(text=>{const item=el('li','',text);item.dataset.noTranslate='';list.append(item);});group.append(list);clinical.append(group);
    }
    $('#record-body').append(clinical);
   }
+  if(record.notes){const notes=el('section','record-notes');notes.append(el('h3','',translateUI('Your notes')));const text=el('div');renderTextWithLinks(text,record.notes);notes.append(text);$('#record-body').append(notes);}
   const attachments = $('#record-attachments'); attachments.replaceChildren();
   if(record.annotation)attachments.append(el('p','source-annotation',record.annotation));
   record.attachments.forEach(attachment => {
@@ -515,11 +525,7 @@ function openRecord(id) {
   else source.textContent = `Original Telegram message #${record.messageId} · ${record.channelName} · posted ${record.originalDate || readableDate(record.date)}. ${record.dateNote || ''}`;
   const references=[record.replyTo,...(record.relatedIds||[])].filter(Boolean);
   if(references.length){const related=el('div','related-records');related.append(el('strong','','Connected records'),sourceButtons(references));source.append(related);}
-  $('#edit-title').value = record.title;
-  $('#edit-topic').replaceChildren(...TOPICS.map(item => { const option = el('option','',item.name); option.value = item.id; return option; }));
-  $('#edit-topic').value = record.topic;
-  $('#edit-notes').value = record.notes || '';
-  $('#notes-status').textContent = '';
+  recordUI.onOpen(record);
   updateRecordSave(record);
   openDialog($('#record-dialog'));
   $('#record-dialog').scrollTop=0;
@@ -636,14 +642,6 @@ $('#backup-button').addEventListener('click',() => {
   notify('Backup downloaded. Keep it somewhere safe.');
 });
 $('#record-save').addEventListener('click',async () => { const button = $('#record-save'); button.disabled = true; try { await toggleSaved(activeRecordId); } catch(error) { notify(error.message); } finally { button.disabled = false; } });
-$('#record-edit').addEventListener('submit',async event => {
-  event.preventDefault(); const title = $('#edit-title').value.trim(); if(!title) { $('#edit-title').focus(); return; }
-  const button = event.submitter; button.disabled = true;
-  const records = state.records.map(record => record.id === activeRecordId ? {...record,title,topic:$('#edit-topic').value,notes:$('#edit-notes').value} : record);
-  try { await commit({...state,records}); $('#record-title').textContent = title; $('#notes-status').textContent = translateUI('Saved in Cloudflare R2'); const badge = $('#record-meta .topic-badge'); const topic = topicById($('#edit-topic').value); badge.textContent = topic.name; badge.className = `topic-badge ${topic.color}`; }
-  catch(error) { $('#notes-status').textContent = 'Could not save changes.'; notify(error.message); }
-  finally { button.disabled = false; }
-});
 
 async function initialize() {
   try {

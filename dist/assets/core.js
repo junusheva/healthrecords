@@ -90,6 +90,7 @@ export function normalizeRecord(record, channel = {}) {
     relatedIds: Array.isArray(record.relatedIds) ? record.relatedIds.map(String) : [],
     kind: typeof record.kind === 'string' ? record.kind : 'note',
     annotation: typeof record.annotation === 'string' ? record.annotation : '',
+    ...Object.fromEntries(['deletedAt','editedAt','contentEditedAt'].filter(key=>typeof record[key]==='string'&&record[key].length<=40&&/^\d{4}-\d{2}-\d{2}T/.test(record[key])&&Number.isFinite(Date.parse(record[key]))).map(key=>[key,record[key]])),
   };
 }
 export function parseTelegramJSON(input) {
@@ -124,9 +125,10 @@ export function mergeRecords(existing, incoming) {
   }
   return { records: [...records.values()], added };
 }
-export function filterRecords(records, { query = '', topic = 'all', savedOnly = false, sort = 'newest' } = {}) {
+export function filterRecords(records, { query = '', topic = 'all', savedOnly = false, sort = 'newest', includeDeleted = false } = {}) {
   const words = normalize(query).trim().split(/\s+/).filter(Boolean);
   const result = records.filter(record => {
+    if(!includeDeleted&&record.deletedAt)return false;
     if (savedOnly && !record.saved) return false;
     if (topic !== 'all' && record.topic !== topic) return false;
     const haystack = normalize([record.title, record.text, record.summary, record.notes, record.kind, record.date, record.eventDate, topicById(record.topic).name, ...Object.values(record.clinical||{}).flat(), ...(record.attachments || []).map(item => `${item.name} ${item.label || ''} ${item.text || ''}`)].join(' '));

@@ -5,6 +5,10 @@ editable checkup frequencies, and reviewed extraction from screenshots or text.
 Includes a vaccination calendar, planned versus completed doses, and replacement
 history for toothbrushes and loofahs with editable, attributed guidance.
 
+Records support editing text, dates, topics, notes, and extracted clinical fields.
+Deletion moves a record to recoverable Trash, preserves its original files, and
+hides linked observations and source summaries until the record is restored.
+
 This repository contains application code and synthetic test fixtures only.
 Medical records, source exports, images, PDFs, and passwords must never be committed.
 

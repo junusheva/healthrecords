@@ -1,3 +1,4 @@
+import {visibleLinkedEntry} from './records.js';
 export const GUIDANCE_REVIEWED = '2026-11-27';
 export const WHO_GUIDANCE = {
   general:{status:'not_found',title:'No universal WHO interval found',titleRu:'Универсальный интервал ВОЗ не найден',text:'The WHO sources reviewed do not specify one repeat interval for this test or visit for everyone. A personal follow-up date can be recorded from your clinician’s plan.',textRu:'В проверенных источниках ВОЗ не найден единый интервал повторения этого анализа или визита для всех. Дату личного контроля можно записать из плана врача.',url:'https://www.who.int/publications/i/item/9789289054782',source:'WHO · principles of screening',sourceRu:'ВОЗ · принципы скрининга',contextOnly:true},
@@ -97,10 +98,10 @@ export function validateCheckup(input,today) {
  return {checkup:input.checkup,date:input.date,nextDate:input.nextDate||null,note:String(input.note||'').slice(0,2000),sourceIds:[],manual:true};
 }
 export function measurementSeries(state,metricId) {
- return [...(state.measurements||[]),...(state.manualMeasurements||[])].filter(item=>item.metric===metricId&&canonicalMeasurement(item.metric,item.value,item.unit)&&daysSince(item.date,item.date)!==null).map(item=>({...item,canonical:canonicalMeasurement(item.metric,item.value,item.unit)})).sort((a,b)=>a.date.localeCompare(b.date));
+ return [...(state.measurements||[]),...(state.manualMeasurements||[])].map(item=>visibleLinkedEntry(state,item)).filter(item=>item&&item.metric===metricId&&canonicalMeasurement(item.metric,item.value,item.unit)&&daysSince(item.date,item.date)!==null).map(item=>({...item,canonical:canonicalMeasurement(item.metric,item.value,item.unit)})).sort((a,b)=>a.date.localeCompare(b.date));
 }
 export function checkupHistory(state,checkupId) {
- return [...(state.checkups||[]),...(state.manualCheckups||[])].filter(item=>item.checkup===checkupId&&daysSince(item.date,item.date)!==null).sort((a,b)=>b.date.localeCompare(a.date));
+ return [...(state.checkups||[]),...(state.manualCheckups||[])].map(item=>visibleLinkedEntry(state,item)).filter(item=>item&&item.checkup===checkupId&&daysSince(item.date,item.date)!==null).sort((a,b)=>b.date.localeCompare(a.date));
 }
 export function cadenceSetting(state,scope,id,guidanceId,language='ru') {
  const defaults={
