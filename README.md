@@ -5,11 +5,17 @@ editable checkup frequencies, and reviewed extraction from screenshots or text.
 Includes a vaccination calendar, planned versus completed doses, and replacement
 history for toothbrushes and loofahs with editable, attributed guidance.
 
-The expense page supports plain-text batch entry in Russian and English,
-editable categories and account labels, remembered merchant categories,
-currency-separated summaries, CSV export, and recoverable expense Trash.
-Preview and correct parsed expenses before saving. Records and expense data
-share the existing authenticated R2 archive; no bank connection is required.
+The Finances page supports expenses, income, savings goals and investment assets,
+with reviewed plain-text batch entry in Russian and English. Categories and account
+labels are editable. Opening amounts, contributions, withdrawals and dated manual
+investment valuations remain separate; totals never combine currencies. Category
+choices can be remembered, and transactions support CSV export and recoverable Trash.
+Financial data shares the existing authenticated R2 archive. Version 1 expense data
+is migrated without changing transaction identities or amounts. No bank connection,
+live market feed, exchange-rate service or paid AI service is required.
+
+The home page opens directly on records and useful links. Archive coverage and
+source statistics are available on request through About this library.
 
 Records support editing text, dates, topics, notes, and extracted clinical fields.
 Deletion moves a record to recoverable Trash, preserves its original files, and
