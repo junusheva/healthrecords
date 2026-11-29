@@ -5,6 +5,12 @@ editable checkup frequencies, and reviewed extraction from screenshots or text.
 Includes a vaccination calendar, planned versus completed doses, and replacement
 history for toothbrushes and loofahs with editable, attributed guidance.
 
+The expense page supports plain-text batch entry in Russian and English,
+editable categories and account labels, remembered merchant categories,
+currency-separated summaries, CSV export, and recoverable expense Trash.
+Preview and correct parsed expenses before saving. Records and expense data
+share the existing authenticated R2 archive; no bank connection is required.
+
 Records support editing text, dates, topics, notes, and extracted clinical fields.
 Deletion moves a record to recoverable Trash, preserves its original files, and
 hides linked observations and source summaries until the record is restored.

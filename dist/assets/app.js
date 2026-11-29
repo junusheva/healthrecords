@@ -1,6 +1,8 @@
 import {configureIntake} from './intake-ui.js';
 import {configureCareUI} from './care-ui.js';
 import {configureRecordUI} from './record-ui.js';
+import {configureExpensesUI} from './expenses-ui.js';
+import {mergeFinanceData} from './expenses.js';
 import {activeRecords,archiveProjection,isTrashed} from './records.js';
 import {mergeCareData} from './care.js';
 import {createCloudArchive,mergeLegacyArchive} from './cloud.js';
@@ -9,6 +11,7 @@ import { METRIC_SPECS, CHECKUP_SPECS, WHO_GUIDANCE, GUIDANCE_REVIEWED, measureme
 import { getLanguage, localized, configureLanguage, translateUI } from './i18n.js';
 
 const paths = {
+  wallet:'<rect x="3" y="6" width="18" height="15" rx="2"/><path d="M3 7V5a2 2 0 0 1 2-2h12v3M16 12h5v5h-5zM17 14.5h.01"/>',
   library:'<path d="M4 5h5v15H4zM11 5h4v15h-4zM17 4l4 1-3 15-4-1"/>',
   grid:'<rect x="4" y="4" width="6" height="6" rx="1.4"/><rect x="14" y="4" width="6" height="6" rx="1.4"/><rect x="4" y="14" width="6" height="6" rx="1.4"/><rect x="14" y="14" width="6" height="6" rx="1.4"/>',
   calendar:'<rect x="4" y="6" width="16" height="15" rx="2"/><path d="M8 3v6M16 3v6M4 11h16M8 15h3M8 18h6"/>',
@@ -47,7 +50,7 @@ const el = (tag, className, text) => {
 function hydrateIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon)); }
 hydrateIcons();
 
-const viewTitles = { overview:'At a glance', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
+const viewTitles = { overview:'At a glance', expenses:'Expenses', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
 let state = { schemaVersion:1, channel:{name:'Telegram archive'}, records:[] };
 let database;
 let view = 'overview';
@@ -126,6 +129,7 @@ function sourceButtons(references, className = 'source-buttons') {
 
 const careUI=configureCareUI({getState:()=>state,commit,notify,todayDate,getLanguage,openDialog,sourceButtons});
 const recordUI=configureRecordUI({getState:()=>state,commit,notify,openDialog,openRecord,getLanguage});
+const expensesUI=configureExpensesUI({getState:()=>state,commit,notify,todayDate,getLanguage,openDialog});
 function render() {
   const records=activeRecords(state),saved = records.filter(record => record.saved).length;
   const counts = countsByTopic();
@@ -154,6 +158,7 @@ function render() {
   renderCollection();
 }
 function renderCollection() {
+  expensesUI.setActive(view==='expenses');
   $('#welcome').hidden=view!=='overview';
   $('.stats-grid').hidden=view!=='overview';
   $('.main-nav').querySelectorAll('[data-view]').forEach(link => {
@@ -165,14 +170,14 @@ function renderCollection() {
   $('#breadcrumb-current').textContent = title;
   $('#collection-title').textContent = title;
   $('#section-eyebrow').textContent = view === 'metrics'?'TRACK YOUR RESULTS':view === 'checkups'?'LAST VISITS, IN CONTEXT':view === 'topics' ? 'FIND THE CONNECTIONS' : view === 'timeline' ? 'THROUGH THE YEARS' : view === 'saved' ? 'KEEP IT CLOSE' : view === 'overview' ? 'CONNECTED TO YOUR ORIGINAL RECORDS' : view === 'treatments' ? 'DATED MENTIONS, IN CONTEXT' : 'YOUR COLLECTION';
-  $('#display-options').hidden = ['overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
-  $('#collection-toolbar').hidden = ['topics','overview','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
+  $('#display-options').hidden = ['expenses','overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
+  $('#collection-toolbar').hidden = ['expenses','topics','overview','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
   $('#sort').closest('label').hidden = ['treatments','timeline'].includes(view);
   $('#search').placeholder = view === 'documents' ? 'Search report text, document titles, and topics…' : view === 'treatments' ? 'Search medication names and history…' : 'Search your notes, documents, and topics…';
   const filterRow = $('#filter-row');
   filterRow.replaceChildren();
   const counts = countsByTopic();
-  if (!['topics','overview','treatments','metrics','checkups','vaccinations','hygiene','trash'].includes(view) && activeRecords(state).length) {
+  if (!['expenses','topics','overview','treatments','metrics','checkups','vaccinations','hygiene','trash'].includes(view) && activeRecords(state).length) {
     const items = [{ id:'all', name:'All topics' }, ...TOPICS.filter(topic => counts[topic.id])];
     items.forEach(topic => {
       const button = el('button', `filter-chip${activeTopic === topic.id ? ' active' : ''}`, topic.name);
@@ -185,6 +190,7 @@ function renderCollection() {
   const content = $('#collection-content');
   content.replaceChildren();
   $('#results-summary').textContent = '';
+  if(view==='expenses'){expensesUI.render(content);return;}
   if(view==='trash'){recordUI.renderTrash(content);return;}
   if(view==='vaccinations'||view==='hygiene'){careUI.render(content,view==='vaccinations'?'vaccine':'hygiene');return;}
   if (!activeRecords(state).length) {if(state.records.some(isTrashed)){const empty=el('div','empty-state'),link=el('a','button button-secondary','Open Trash');link.href='#trash';empty.append(el('h3','','Your records are in Trash.'),el('p','','Restore a record to return it to your archive.'),link);content.append(empty);}else content.append(emptyLibrary());return;}
@@ -580,12 +586,12 @@ async function importFiles(fileList) {
     let channel = state.channel;
     let totalAdded = 0;
     let found = 0;
-    let tracking={manualMeasurements:state.manualMeasurements||[],manualCheckups:state.manualCheckups||[],cadenceOverrides:state.cadenceOverrides||{},...mergeCareData(state,{},todayDate())};
+    let tracking={manualMeasurements:state.manualMeasurements||[],manualCheckups:state.manualCheckups||[],cadenceOverrides:state.cadenceOverrides||{},...mergeCareData(state,{},todayDate()),...mergeFinanceData(state,{})};
     for (const file of files) {
       if (!/\.(?:json|html?)$/i.test(file.name)) throw new Error('Choose a JSON or HTML export. If you have a ZIP, extract it first.');
       const text = (await file.text()).replace(/^\uFEFF/, '');
       let parsed;
-      try { if(/\.json$/i.test(file.name)){const json=JSON.parse(text);parsed=parseTelegramJSON(json);if(json.schemaVersion===1)tracking={...mergeUserTracking(tracking,json,todayDate()),...mergeCareData(tracking,json,todayDate())};}else parsed=parseHTML(text); }
+      try { if(/\.json$/i.test(file.name)){const json=JSON.parse(text);parsed=parseTelegramJSON(json);if(json.schemaVersion===1)tracking={...mergeUserTracking(tracking,json,todayDate()),...mergeCareData(tracking,json,todayDate()),...mergeFinanceData(tracking,json)};}else parsed=parseHTML(text); }
       catch(error) { throw new Error(`${file.name}: ${error instanceof SyntaxError ? 'This is not valid JSON. Choose result.json from your export.' : error.message}`); }
       parsed.records=parsed.records.map(record=>{
         const existing=state.records.find(item=>item.messageId===record.messageId && item.channelName===record.channelName && normalize(item.text)===normalize(record.text) && item.date?.slice(0,10)===record.date?.slice(0,10));
@@ -629,7 +635,7 @@ $('#list-view').addEventListener('click',() => setLayout('list'));
 function setLayout(value) { layout = value; for (const name of ['grid','list']) { $(`#${name}-view`).classList.toggle('selected',name===value); $(`#${name}-view`).setAttribute('aria-pressed',String(name===value)); } renderCollection(); }
 document.addEventListener('keydown',event => {
   if (event.key === 'Escape') closeMenu();
-  if (event.key === '/' && !['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault(); if(['topics','overview'].includes(view)) {location.hash='library';view='library';renderCollection();} $('#search').focus(); }
+  if (event.key === '/' && !['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault();if(view==='expenses'){document.querySelector('[name="expenseText"]')?.focus();return;} if(['topics','overview'].includes(view)) {location.hash='library';view='library';renderCollection();} $('#search').focus(); }
 });
 $('#import-file').addEventListener('change',event => importFiles(event.target.files));
 for (const event of ['dragenter','dragover']) $('#dropzone').addEventListener(event,e => { e.preventDefault(); $('#dropzone').classList.add('dragging'); });

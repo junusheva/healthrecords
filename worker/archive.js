@@ -1,4 +1,5 @@
 import {parseTelegramJSON,safeAssetPath} from '../dist/assets/core.js';
+import {normalizeFinance,financeIdsPreserved} from '../dist/assets/expenses.js';
 export const ARCHIVE_MAX_BYTES=1500000;
 export const FILE_MAX_BYTES=8*1024*1024;
 export const STORAGE_MAX_BYTES=512*1024*1024;
@@ -29,7 +30,8 @@ function validArchive(value){
  const parsed=parseTelegramJSON(value);
  if(new Set(parsed.records.map(record=>record.id)).size!==parsed.records.length)throw Error('duplicate_record');
  for(const record of parsed.records)for(const item of record.attachments)if(item.url&&!safeAssetPath(item.url))throw Error('invalid_file');
- return {...value,channel:parsed.channel,records:parsed.records};
+ let finance;if(value.finance!==undefined){try{finance=normalizeFinance(value.finance);}catch{throw Error('invalid_finance');}}
+ return {...value,...(finance?{finance}:{}),channel:parsed.channel,records:parsed.records};
 }
 // This object serializes writes and keeps quota counters. Medical records and
 // original files are authoritative R2 objects, never a browser database.
@@ -75,6 +77,7 @@ export class ArchiveData {
      // Prevent an incomplete import or stale client from deleting source records.
      const ids=new Set(state.records.map(record=>record.id));
      if(this.envelope.state?.records.some(record=>!ids.has(record.id)))return json({error:'records_missing'},409);
+     if(!financeIdsPreserved(this.envelope.state.finance,state.finance))return json({error:'finance_missing'},409);
      const next={revision:expected+1,state,updatedAt:new Date().toISOString()};
      const body=JSON.stringify(next);
      if(encoder.encode(body).length>ARCHIVE_MAX_BYTES)return json({error:'too_large'},413);
@@ -113,7 +116,7 @@ export class ArchiveData {
      return new Response(request.method==='HEAD'?null:object.body,{status,headers});
     }
     return json({error:'not_found'},404);
-   }catch(error){this.loaded=false;return json({error:error.status===413?'too_large':error.status===429?'daily_limit':['upload_files_first','initial_import_required'].includes(error.message)?error.message:error instanceof SyntaxError||['invalid_archive','duplicate_record','invalid_file'].includes(error.message)?'invalid_archive':'storage_unavailable'},error.status||(['invalid_archive','duplicate_record','invalid_file','upload_files_first'].includes(error.message)||error instanceof SyntaxError?400:503));}
+   }catch(error){this.loaded=false;return json({error:error.status===413?'too_large':error.status===429?'daily_limit':['upload_files_first','initial_import_required','invalid_finance'].includes(error.message)?error.message:error instanceof SyntaxError||['invalid_archive','duplicate_record','invalid_file'].includes(error.message)?'invalid_archive':'storage_unavailable'},error.status||(['invalid_archive','duplicate_record','invalid_file','upload_files_first','invalid_finance'].includes(error.message)||error instanceof SyntaxError?400:503));}
   });
  }
 }
