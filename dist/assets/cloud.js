@@ -1,6 +1,7 @@
 import {parseTelegramJSON,safeLocalImageData} from './core.js';
 import {mergeUserTracking} from './tracking.js';
 import {mergeCareData} from './care.js';
+import {mergeFinanceData} from './expenses.js';
 export function mergeLegacyArchive(current,legacy,today,seed=current){
  const parsed=parseTelegramJSON(legacy),records=new Map(current.records.map(record=>[record.id,record]));
  const originals=new Map(seed.records.map(record=>[record.id,record]));
@@ -11,7 +12,7 @@ export function mergeLegacyArchive(current,legacy,today,seed=current){
   const original=originals.get(record.id),oldIncorrectTitle=seed.sourceCorrections?.[record.messageId]?.ignoreLegacyTitles?.includes(record.title);
   records.set(record.id,{...existing,title:original&&existing.title===original.title&&!oldIncorrectTitle?record.title:existing.title,topic:original&&existing.topic===original.topic?record.topic:existing.topic,saved:existing.saved||record.saved,notes});
  }
- return {...current,...mergeUserTracking(current,legacy,today),...mergeCareData(current,legacy,today),records:[...records.values()]};
+ return {...current,...mergeUserTracking(current,legacy,today),...mergeCareData(current,legacy,today),...mergeFinanceData(current,legacy),records:[...records.values()]};
 }
 export function enrichArchive(seed,stored){
  if(!stored)return seed;
@@ -21,7 +22,7 @@ export function enrichArchive(seed,stored){
   return old?old.editedAt?{...record,...old}:{...record,...old,clinical:record.clinical,attachments:record.attachments,annotation:record.annotation,eventDate:record.eventDate,dateNote:record.dateNote}:record;
  });
  records.push(...previous.values());
- return {...stored,...seed,...mergeCareData(stored,seed,new Date(Date.now()+86400000).toISOString().slice(0,10)),records,manualMeasurements:stored.manualMeasurements||[],manualCheckups:stored.manualCheckups||[],cadenceOverrides:stored.cadenceOverrides||{}};
+ return {...stored,...seed,...mergeCareData(stored,seed,new Date(Date.now()+86400000).toISOString().slice(0,10)),...mergeFinanceData(stored,seed),records,manualMeasurements:stored.manualMeasurements||[],manualCheckups:stored.manualCheckups||[],cadenceOverrides:stored.cadenceOverrides||{}};
 }
 export function createCloudArchive({fetchImpl=globalThis.fetch,origin=globalThis.location?.origin,onStatus=()=>{}}={}){
  let revision=null;
@@ -31,7 +32,7 @@ export function createCloudArchive({fetchImpl=globalThis.fetch,origin=globalThis
   if(!available)throw Error('Для сохранения открой https://healthrecords.ayaijan.com. Локальный просмотр не записывает данные.');
   const response=await fetchImpl(path,{...options,credentials:'same-origin',cache:'no-store'});
   let value;try{value=await response.json();}catch{}
-  if(!response.ok)throw Object.assign(Error(errors[value?.error]||(response.status===401?errors.sign_in_required:errors.storage_unavailable)),{status:response.status});
+  if(!response.ok)throw Object.assign(Error(value?.error==='finance_missing'?'Сохранение остановлено: отсутствуют существующие расходы, категории или счета. Перезагрузи страницу.':value?.error==='invalid_finance'?'Проверь данные расходов. Изменения не сохранены.':errors[value?.error]||(response.status===401?errors.sign_in_required:errors.storage_unavailable)),{status:response.status});
   return value;
  }
  async function load(){onStatus('loading');const value=await request('/api/archive');revision=value.revision;onStatus('ready');return value.state;}
