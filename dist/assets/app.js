@@ -1,6 +1,8 @@
 import {configureIntake} from './intake-ui.js';
 import {configureCareUI} from './care-ui.js';
 import {configureRecordUI} from './record-ui.js';
+import {configureTasksUI} from './tasks-ui.js';
+import {mergeTaskData,trackerTasks} from './tasks.js';
 import {configureExpensesUI} from './expenses-ui.js';
 import {mergeFinanceData} from './expenses.js';
 import {activeRecords,archiveProjection,isTrashed} from './records.js';
@@ -50,7 +52,7 @@ const el = (tag, className, text) => {
 function hydrateIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon)); }
 hydrateIcons();
 
-const viewTitles = { overview:'At a glance', finances:'Finances', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
+const viewTitles = { overview:'At a glance', tasks:'Tasks', finances:'Finances', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
 let state = { schemaVersion:1, channel:{name:'Telegram archive'}, records:[] };
 let database;
 let view = 'overview';
@@ -130,12 +132,14 @@ function sourceButtons(references, className = 'source-buttons') {
 const careUI=configureCareUI({getState:()=>state,commit,notify,todayDate,getLanguage,openDialog,sourceButtons});
 const recordUI=configureRecordUI({getState:()=>state,commit,notify,openDialog,openRecord,getLanguage});
 const expensesUI=configureExpensesUI({getState:()=>state,commit,notify,todayDate,getLanguage,openDialog});
+const tasksUI=configureTasksUI({getState:()=>state,commit,notify,todayDate,getLanguage,openDialog,sourceButtons});
 function render() {
   const records=activeRecords(state),saved = records.filter(record => record.saved).length;
   const counts = countsByTopic();
   $('#nav-total').textContent = records.length.toLocaleString();
   $('#nav-trash').textContent = state.records.filter(isTrashed).length.toLocaleString();
   $('#nav-saved').textContent = saved.toLocaleString();
+  $('#nav-tasks').textContent=trackerTasks(state,todayDate()).filter(task=>task.status==='todo').length.toLocaleString();
   $('#source-status').textContent = state.records.length ? `${countLabel(records.length)} imported` : 'Waiting for an export';
   $('#backup-button').disabled = !state.records.length;
   $('.source-panel strong').textContent = state.channel.name || 'Telegram archive';
@@ -155,6 +159,7 @@ function render() {
 }
 function renderCollection() {
   expensesUI.setActive(view==='finances');
+  tasksUI.setActive(view==='tasks');
   $('.main-nav').querySelectorAll('[data-view]').forEach(link => {
     const selected = link.dataset.view === view;
     link.classList.toggle('active', selected);
@@ -164,14 +169,14 @@ function renderCollection() {
   $('#breadcrumb-current').textContent = title;
   $('#collection-title').textContent = title;
   $('#section-eyebrow').textContent = view === 'metrics'?'TRACK YOUR RESULTS':view === 'checkups'?'LAST VISITS, IN CONTEXT':view === 'topics' ? 'FIND THE CONNECTIONS' : view === 'timeline' ? 'THROUGH THE YEARS' : view === 'saved' ? 'KEEP IT CLOSE' : view === 'overview' ? 'CONNECTED TO YOUR ORIGINAL RECORDS' : view === 'treatments' ? 'DATED MENTIONS, IN CONTEXT' : 'YOUR COLLECTION';
-  $('#display-options').hidden = ['finances','overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
-  $('#collection-toolbar').hidden = ['finances','topics','overview','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
+  $('#display-options').hidden = ['tasks','finances','overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
+  $('#collection-toolbar').hidden = ['tasks','finances','topics','overview','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
   $('#sort').closest('label').hidden = ['treatments','timeline'].includes(view);
   $('#search').placeholder = view === 'documents' ? 'Search report text, document titles, and topics…' : view === 'treatments' ? 'Search medication names and history…' : 'Search your notes, documents, and topics…';
   const filterRow = $('#filter-row');
   filterRow.replaceChildren();
   const counts = countsByTopic();
-  if (!['finances','topics','overview','treatments','metrics','checkups','vaccinations','hygiene','trash'].includes(view) && activeRecords(state).length) {
+  if (!['tasks','finances','topics','overview','treatments','metrics','checkups','vaccinations','hygiene','trash'].includes(view) && activeRecords(state).length) {
     const items = [{ id:'all', name:'All topics' }, ...TOPICS.filter(topic => counts[topic.id])];
     items.forEach(topic => {
       const button = el('button', `filter-chip${activeTopic === topic.id ? ' active' : ''}`, topic.name);
@@ -184,6 +189,7 @@ function renderCollection() {
   const content = $('#collection-content');
   content.replaceChildren();
   $('#results-summary').textContent = '';
+  if(view==='tasks'){tasksUI.render(content);return;}
   if(view==='finances'){expensesUI.render(content);return;}
   if(view==='trash'){recordUI.renderTrash(content);return;}
   if(view==='vaccinations'||view==='hygiene'){careUI.render(content,view==='vaccinations'?'vaccine':'hygiene');return;}
@@ -251,6 +257,7 @@ function renderCollection() {
 }
 function renderOverview(content) {
   const archive=archiveProjection(state);
+  tasksUI.renderPreview(content);
   const actions=el('div','overview-actions');
   for(const [route,label,symbol] of [['metrics','Track your health indicators','flask'],['checkups','See visits and screenings','calendar'],['vaccinations','Vaccination calendar','calendar'],['hygiene','Replacement reminders','leaf']]){const link=el('a','overview-action');link.href='#'+route;const image=el('span');image.innerHTML=icon(symbol);link.append(image,el('strong','',label));actions.append(link);}content.append(actions);
   const latest = el('section','latest-panel');
@@ -582,12 +589,12 @@ async function importFiles(fileList) {
     let channel = state.channel;
     let totalAdded = 0;
     let found = 0;
-    let tracking={manualMeasurements:state.manualMeasurements||[],manualCheckups:state.manualCheckups||[],cadenceOverrides:state.cadenceOverrides||{},...mergeCareData(state,{},todayDate()),...mergeFinanceData(state,{})};
+    let tracking={manualMeasurements:state.manualMeasurements||[],manualCheckups:state.manualCheckups||[],cadenceOverrides:state.cadenceOverrides||{},...mergeCareData(state,{},todayDate()),...mergeFinanceData(state,{}),...mergeTaskData(state,{})};
     for (const file of files) {
       if (!/\.(?:json|html?)$/i.test(file.name)) throw new Error('Choose a JSON or HTML export. If you have a ZIP, extract it first.');
       const text = (await file.text()).replace(/^\uFEFF/, '');
       let parsed;
-      try { if(/\.json$/i.test(file.name)){const json=JSON.parse(text);parsed=parseTelegramJSON(json);if(json.schemaVersion===1)tracking={...mergeUserTracking(tracking,json,todayDate()),...mergeCareData(tracking,json,todayDate()),...mergeFinanceData(tracking,json)};}else parsed=parseHTML(text); }
+      try { if(/\.json$/i.test(file.name)){const json=JSON.parse(text);parsed=parseTelegramJSON(json);if(json.schemaVersion===1)tracking={...mergeUserTracking(tracking,json,todayDate()),...mergeCareData(tracking,json,todayDate()),...mergeFinanceData(tracking,json),...mergeTaskData(tracking,json)};}else parsed=parseHTML(text); }
       catch(error) { throw new Error(`${file.name}: ${error instanceof SyntaxError ? 'This is not valid JSON. Choose result.json from your export.' : error.message}`); }
       parsed.records=parsed.records.map(record=>{
         const existing=state.records.find(item=>item.messageId===record.messageId && item.channelName===record.channelName && normalize(item.text)===normalize(record.text) && item.date?.slice(0,10)===record.date?.slice(0,10));
@@ -632,7 +639,7 @@ $('#list-view').addEventListener('click',() => setLayout('list'));
 function setLayout(value) { layout = value; for (const name of ['grid','list']) { $(`#${name}-view`).classList.toggle('selected',name===value); $(`#${name}-view`).setAttribute('aria-pressed',String(name===value)); } renderCollection(); }
 document.addEventListener('keydown',event => {
   if (event.key === 'Escape') closeMenu();
-  if (event.key === '/' && !['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault();if(view==='finances'){document.querySelector('[name="expenseText"]')?.focus();return;} if(['topics','overview'].includes(view)) {location.hash='library';view='library';renderCollection();} $('#search').focus(); }
+  if (event.key === '/' && !['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault();if(view==='tasks'){document.querySelector('.tasks-page [name="query"]')?.focus();return;}if(view==='finances'){document.querySelector('[name="expenseText"]')?.focus();return;} if(['topics','overview'].includes(view)) {location.hash='library';view='library';renderCollection();} $('#search').focus(); }
 });
 $('#import-file').addEventListener('change',event => importFiles(event.target.files));
 for (const event of ['dragenter','dragover']) $('#dropzone').addEventListener(event,e => { e.preventDefault(); $('#dropzone').classList.add('dragging'); });

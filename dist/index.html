@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="assets/care.css">
   <link rel="stylesheet" href="assets/records.css">
   <link rel="stylesheet" href="assets/expenses.css">
+  <link rel="stylesheet" href="assets/tasks.css">
   <script defer src="assets/auth-client.js"></script>
   <script defer src="assets/app.bundle.js"></script>
 </head>
@@ -25,6 +26,7 @@
       </a>
       <div class="space-label"><span data-i18n="PERSONAL LIBRARY">ЛИЧНЫЙ АРХИВ</span></div>
       <nav class="main-nav">
+        <a href="#tasks" data-view="tasks" class="nav-item"><span data-icon="check"></span><span data-i18n="Tasks">Задачи</span><span class="nav-count" id="nav-tasks">0</span></a>
         <a href="#finances" data-view="finances" class="nav-item"><span data-icon="wallet"></span><span data-i18n="Finances">Финансы</span></a>
         <a href="#overview" data-view="overview" class="nav-item active"><span data-icon="sun"></span><span><span data-i18n="Overview">Обзор</span></span></a>
         <a href="#metrics" data-view="metrics" class="nav-item"><span data-icon="flask"></span><span><span data-i18n="Health indicators">Показатели</span></span></a>
