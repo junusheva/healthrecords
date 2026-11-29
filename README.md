@@ -17,6 +17,14 @@ live market feed, exchange-rate service or paid AI service is required.
 The home page opens directly on records and useful links. Archive coverage and
 source statistics are available on request through About this library.
 
+Tasks are derived from source plans, dated follow-ups, vaccination plans and the
+replacement calendar. Uncertain and past source plans are marked for review.
+Users can prioritize, edit deadlines, complete, reopen or hide tasks, and create
+their own repeating tasks. Completing a replacement records its actual date in
+the shared care history and calculates the next reminder from the saved interval.
+Undo and backup merges preserve completion state and prevent duplicate cycles.
+Tasks and overrides are stored in the same private R2 archive.
+
 Records support editing text, dates, topics, notes, and extracted clinical fields.
 Deletion moves a record to recoverable Trash, preserves its original files, and
 hides linked observations and source summaries until the record is restored.

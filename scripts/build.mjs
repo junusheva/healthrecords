@@ -2,7 +2,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 
 // Build the interface only. Medical source exports are never build inputs.
 const root=new URL('../',import.meta.url);
-const names=['core','records','tracking','care','expenses','expenses-text','i18n','cloud','intake','ocr','intake-ui','care-ui','record-ui','expenses-ui','app'];
+const names=['core','records','tracking','care','tasks','expenses','expenses-text','i18n','cloud','intake','ocr','intake-ui','care-ui','record-ui','expenses-ui','tasks-ui','app'];
 const modules=[];
 for(const name of names){
  const source=await readFile(new URL('dist/assets/'+name+'.js',root),'utf8');
