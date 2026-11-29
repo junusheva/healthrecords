@@ -57,10 +57,53 @@ export function taskPlanDate(text,anchor){
 const TASK_ACTION=/(?:повторн[а-я]*\s+(?:при[её]м|встреч|консультац|контрол)|контроль|контролировать|пересдать|сдать|проверить|проверка|пройти|обследован|записаться|запланир|планируется|нужно|необходимо|надо|следующ[а-я]*\s+(?:визит|при[её]м|доза|анализ)|отписаться|обратная связь|написать|связаться|созвониться|вести\s+дневник|follow[ -]?up|repeat|recheck|schedule|book\s|need to|plan to|feedback|contact|check\s|test\s|keep a diary)/iu;
 const TASK_NOT_PLAN=/(?:не\s+(?:нужно|надо|требуется|рекоменд|планир)|не\s+(?:сдавать|делать|проходить)|без\s+необходимости|not\s+(?:needed|required|recommended|planned)|no\s+(?:need|further)|отмен[её]н|cancelled|canceled)/iu;
 const taskLines=text=>String(text||'').split(/\n+|;\s*/u).map(line=>line.replace(/^\s*(?:[-*•]\s*|\d+[.)]\s*)/u,'').trim()).filter(Boolean);
+function taskCleanPlan(text){
+ return String(text).replace(/^\s*\[[^\]\n]{5,45}\]\s*[^:\n]{1,100}:\s*/u,'').replace(/^[#*\s]+/u,'').replace(/[*_`]/g,'').replace(/\s+/g,' ').trim();
+}
+function taskIntent(text){
+ const value=taskCleanPlan(text);
+ if(/(?:написать|отписаться|связаться|обратная связь|feedback|contact|report back)/iu.test(value))return 'contact';
+ if(/(?:повторн[а-я]*\s+(?:при[её]м|встреч|консультац)|контрольн[а-я]*\s+осмотр|follow[ -]?up|repeat appointment)/iu.test(value))return 'followup';
+ return '';
+}
+export function taskPlanTitle(text,context=''){
+ const value=taskCleanPlan(text),ru=/[а-яё]/iu.test(value),intent=taskIntent(value);
+ const specialties=[[/дерматолог/iu,'дерматолога','dermatologist'],[/гинеколог/iu,'гинеколога','gynecologist'],[/психиатр/iu,'психиатра','psychiatrist'],[/невролог/iu,'невролога','neurologist'],[/реабилитолог/iu,'реабилитолога','rehabilitation specialist'],[/стоматолог/iu,'стоматолога','dentist']];
+ const specialist=specialties.find(([pattern])=>pattern.test(value+' '+context));
+ if(intent==='followup')return ru?'Повторный приём'+(specialist?' у '+specialist[1]:''):'Follow-up'+(specialist?' with '+specialist[2]:' appointment');
+ if(intent==='contact')return (ru?'Написать '+(specialist?specialist[1].replace(/а$/u,'у'):'врачу'):'Contact '+(specialist?specialist[2]:'the clinician'))+(/whatsapp|вотсап|ватсап/iu.test(value)?(ru?' в WhatsApp':' on WhatsApp'):'');
+ const concise=value.replace(/\s*[—–]\s*(?:индивидуальн|по конспекту|выполнение|это |not |this ).*$/iu,'').split(/(?<=[.!?])\s+/u)[0];
+ return concise.length<=110?concise:concise.slice(0,107).replace(/\s+\S*$/u,'')+'…';
+}
+function taskDeduplicate(items,stored){
+ const saved=new Set(stored.map(item=>item.id)),groups=[];
+ const specialist=text=>(String(text).match(/дерматолог|гинеколог|психиатр|невролог|реабилитолог|стоматолог|dermatologist|gynecologist|psychiatrist|neurologist|dentist/iu)||[])[0]?.toLocaleLowerCase();
+ const purpose=text=>/результат.{0,25}(?:анализ|тест)|test results/iu.test(text)?'results':/эффективност|состояни|самочувств|динамик|feedback/iu.test(text)?'progress':'';
+ const same=(a,b,intent)=>{
+  if(a.sourceKind!=='record'||(a.sourceDueDate||a.dueDate)!==(b.sourceDueDate||b.dueDate)||taskIntent(a.sourceText)!==intent||!a.sourceIds.some(id=>b.sourceIds.includes(id)))return false;
+  const x=specialist(a.sourceText),y=specialist(b.sourceText);if(x&&y&&x!==y)return false;
+  if(/если|\bif\b|unless/iu.test(a.sourceText)!==/если|\bif\b|unless/iu.test(b.sourceText))return false;
+  const p=purpose(a.sourceText),q=purpose(b.sourceText);return intent!=='contact'||!p||!q||p===q;
+ };
+ for(const item of items){
+  const intent=item.sourceKind==='record'?taskIntent(item.sourceText):'';
+  const candidates=intent&&item.dueDate?groups.filter(values=>values.every(other=>same(other,item,intent))):[];
+  const group=candidates.length===1?candidates[0]:null;
+  if(group)group.push(item);else groups.push([item]);
+ }
+ return groups.map(values=>{
+  // A saved completion, dismissal or edit wins over a freshly derived copy.
+  // Old task IDs remain in storage, so backups and undo retain their history.
+  values.sort((a,b)=>Number(saved.has(b.id))-Number(saved.has(a.id))||Number(b.status==='done')-Number(a.status==='done')||(b.updatedAt||'').localeCompare(a.updatedAt||''));
+  const chosen=values[0];return {...chosen,sourceIds:[...new Set(values.flatMap(item=>item.sourceIds))],relatedTaskIds:values.slice(1).map(item=>item.id)};
+ });
+}
 function taskRecordPlans(state,today){
  const result=[],records=activeRecords(state),byReference=new Map(records.flatMap(record=>recordReferences(record).map(id=>[id,record])));
- const add=(text,sourceIds,anchor,{structured=false,curated=false,posted=false,titlePrefix=''}={})=>{
+ const add=(text,sourceIds,anchor,{structured=false,curated=false,posted=false,titlePrefix='',context=''}={})=>{
   const evidence=String(text).trim();if(evidence.length<8||evidence.length>4000||TASK_NOT_PLAN.test(evidence)||!curated&&!TASK_ACTION.test(evidence))return;
+  if(!curated&&(/^\s*#/u.test(evidence)||!/(?:повторн|контрол|сдать|пересдать|пройти|проверить|записаться|назнач|запланир|отписаться|написать|связаться|обратная связь|вести\s+дневник|follow[ -]?up|repeat|recheck|schedule|feedback|contact|test\s|keep a diary)/iu.test(evidence)))return;
+  if(!structured&&!curated&&taskIntent(evidence)==='followup'&&!/(?:через|спустя|следующ|нужно|надо|необходимо|назнач|план|\d[./]|\bin\b|\bafter\b|\bon\b|\bnext\b)/iu.test(evidence))return;
   // Generic habits, prohibitions, measurements and medication doses are not
   // silently converted into ongoing treatment schedules.
   if(!curated&&/^(?:избегать|не\s|осторожно|модификация|контроль эмоциональн|каждый день\s*:?$|через день\s*\d|дата рождения|date of birth)/iu.test(evidence))return;
@@ -69,12 +112,13 @@ function taskRecordPlans(state,today){
   const actionKey=/(?:whatsapp|вотсап|ватсап|обратная связь)/iu.test(evidence)&&/(?:feedback|эффективност|отписаться|обратная связь)/iu.test(evidence)?'feedback-whatsapp':taskKey(evidence);
   const id='record-task:'+taskHash(actionKey+'|'+(date||anchor||'undated'));
   const existing=result.find(item=>item.id===id);if(existing){existing.sourceIds=[...new Set([...existing.sourceIds,...sourceIds])];return;}
-  result.push(taskBase({id,title:(titlePrefix+evidence).slice(0,180),sourceKind:'record',sourceIds,sourceText:evidence,dueDate:date,sourceDueDate:date,needsReview:!date||date<today||conditional||posted&&inferred.basis==='relative',reviewReason:conditional?'conditional':!date?'no-date':posted&&inferred.basis==='relative'?'posting-date':date<today?'past-plan':'',dateBasis:inferred.basis},anchor));
+  result.push(taskBase({id,title:taskPlanTitle(titlePrefix+evidence,context),sourceKind:'record',sourceIds,sourceText:evidence,dueDate:date,sourceDueDate:date,needsReview:!date||date<today||conditional||posted&&inferred.basis==='relative',reviewReason:conditional?'conditional':!date?'no-date':posted&&inferred.basis==='relative'?'posting-date':date<today?'past-plan':'',dateBasis:inferred.basis},anchor));
  };
  for(const record of records){
   const anchor=record.eventDate||record.clinical?.date||record.date?.slice(0,10),structured=(record.clinical?.recommendations||[]).flatMap(taskLines),sourceIds=[record.id];
-  for(const line of structured)add(line,sourceIds,anchor,{structured:true,posted:!record.eventDate&&!record.clinical?.date});
-  for(const line of [...taskLines(record.notes),...taskLines(record.text)]){if(structured.some(value=>taskKey(value).includes(taskKey(line))))continue;add(line,sourceIds,anchor,{posted:!record.eventDate&&!record.clinical?.date});}
+  const context=record.title+' '+(record.clinical?.specialty||'');
+  for(const line of structured)add(line,sourceIds,anchor,{structured:true,posted:!record.eventDate&&!record.clinical?.date,context});
+  for(const line of [...taskLines(record.notes),...taskLines(record.text)]){if(structured.some(value=>taskKey(value).includes(taskKey(line))))continue;add(line,sourceIds,anchor,{posted:!record.eventDate&&!record.clinical?.date,context});}
  }
  const archive=archiveProjection(state);
  for(const [id,plan]of Object.entries(archive.checkupPlans||{})){
@@ -112,9 +156,10 @@ export function trackerTasks(state,today){
   // the latest replacement in the shared calendar.
   if(!source&&saved.sourceKind==='care'&&saved.status==='todo')continue;
   const changed=!source&&['record','visit'].includes(saved.sourceKind)&&saved.status==='todo';
-  current.set(saved.id,{...source,...saved,...(source&&saved.status==='todo'?{dueDate:saved.deadlineOverride?saved.dueDate:source.dueDate,sourceDueDate:source.sourceDueDate}:{}),sourceIds:source?.sourceIds||saved.sourceIds,recurrence:saved.sourceKind==='care'?careInterval(state,saved.careItem).value:saved.recurrence,needsReview:saved.status==='todo'&&(changed||!saved.accepted&&Boolean(source?.needsReview)),reviewReason:changed?'source-changed':!saved.accepted?source?.reviewReason||'':''});
+  const legacyTitle=source&&saved.sourceKind==='record'&&saved.title===saved.sourceText.slice(0,180);
+  current.set(saved.id,{...source,...saved,...(legacyTitle?{title:source.title}:{}),...(source&&saved.status==='todo'?{dueDate:saved.deadlineOverride?saved.dueDate:source.dueDate,sourceDueDate:source.sourceDueDate}:{}),sourceIds:source?.sourceIds||saved.sourceIds,recurrence:saved.sourceKind==='care'?careInterval(state,saved.careItem).value:saved.recurrence,needsReview:saved.status==='todo'&&(changed||!saved.accepted&&Boolean(source?.needsReview)),reviewReason:changed?'source-changed':!saved.accepted?source?.reviewReason||'':''});
  }
- return [...current.values()].sort((a,b)=>{const rank=item=>item.status!=='todo'?4:item.needsReview?3:item.dueDate&&item.dueDate<today?0:item.dueDate?1:2;return rank(a)-rank(b)||TASK_PRIORITIES.indexOf(a.priority)-TASK_PRIORITIES.indexOf(b.priority)||(a.dueDate||'9999').localeCompare(b.dueDate||'9999')||a.title.localeCompare(b.title);});
+ return taskDeduplicate([...current.values()],stored).sort((a,b)=>{const rank=item=>item.status!=='todo'?4:item.needsReview?3:item.dueDate&&item.dueDate<today?0:item.dueDate?1:2;return rank(a)-rank(b)||TASK_PRIORITIES.indexOf(a.priority)-TASK_PRIORITIES.indexOf(b.priority)||(a.dueDate||'9999').localeCompare(b.dueDate||'9999')||a.title.localeCompare(b.title);});
 }
 export function updateTrackerTask(state,id,input,today,now=new Date().toISOString()){
  const old=id?trackerTasks(state,today).find(item=>item.id===id):null;if(id&&!old)taskFail('task_missing');

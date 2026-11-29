@@ -52,12 +52,15 @@ const el = (tag, className, text) => {
 function hydrateIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon)); }
 hydrateIcons();
 
-const viewTitles = { overview:'At a glance', tasks:'Tasks', finances:'Finances', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
+const viewTitles = { overview:'At a glance', tasks:'Tasks', finances:'Finances', metrics:'Health indicators', checkups:'Visits', vaccinations:'Vaccinations', hygiene:'Personal care', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
 let state = { schemaVersion:1, channel:{name:'Telegram archive'}, records:[] };
 let database;
 let view = 'overview';
 let activeTopic = 'all';
-let layout = 'grid';
+let layout = 'list';
+let archiveMode='list';
+let archiveScope='all';
+const healthViews=new Set(['metrics','checkups','vaccinations','hygiene','treatments']);
 let pageLimit = 60;
 let activeRecordId;
 let toastTimer;
@@ -123,7 +126,7 @@ function sourceButtons(references, className = 'source-buttons') {
   [...new Set(references || [])].forEach(reference => {
     const record = findRecord(reference); if(!record) return;
     const button = el('button','source-button',record.origin==='manual'?'Source record':`#${record.messageId}`);
-    button.type = 'button'; button.title = record.title; button.setAttribute('aria-label',`Read source ${record.messageId}: ${record.title}`);
+    button.type = 'button'; button.title = record.title; button.setAttribute('aria-label',(getLanguage()==='ru'?'Открыть источник: ':'Read source: ')+record.title);
     button.addEventListener('click',() => openRecord(record.id)); container.append(button);
   });
   return container;
@@ -133,58 +136,39 @@ const careUI=configureCareUI({getState:()=>state,commit,notify,todayDate,getLang
 const recordUI=configureRecordUI({getState:()=>state,commit,notify,openDialog,openRecord,getLanguage});
 const expensesUI=configureExpensesUI({getState:()=>state,commit,notify,todayDate,getLanguage,openDialog});
 const tasksUI=configureTasksUI({getState:()=>state,commit,notify,todayDate,getLanguage,openDialog,sourceButtons});
+const healthAdd=el('button','button button-primary button-small');healthAdd.type='button';healthAdd.hidden=true;healthAdd.dataset.healthAdd='';$('.top-actions').append(healthAdd);
+healthAdd.addEventListener('click',()=>{if(view==='metrics')openTrackingForm('measurement');else if(view==='checkups')openTrackingForm('checkup');else careUI.openEvent(view==='hygiene'?'hygiene':'vaccine');});
 function render() {
-  const records=activeRecords(state),saved = records.filter(record => record.saved).length;
-  const counts = countsByTopic();
-  $('#nav-total').textContent = records.length.toLocaleString();
-  $('#nav-trash').textContent = state.records.filter(isTrashed).length.toLocaleString();
-  $('#nav-saved').textContent = saved.toLocaleString();
-  $('#nav-tasks').textContent=trackerTasks(state,todayDate()).filter(task=>task.status==='todo').length.toLocaleString();
-  $('#source-status').textContent = state.records.length ? `${countLabel(records.length)} imported` : 'Waiting for an export';
-  $('#backup-button').disabled = !state.records.length;
-  $('.source-panel strong').textContent = state.channel.name || 'Telegram archive';
-  const sidebarTopics = $('#sidebar-topics');
-  sidebarTopics.replaceChildren();
-  if (records.length) {
-    sidebarTopics.append(el('div', 'space-label', 'BROWSE TOPICS'));
-    TOPICS.filter(topic => counts[topic.id]).slice(0,4).forEach(topic => {
-      const button = el('button', 'nav-item sidebar-topic');
-      button.type = 'button';
-      button.append(el('span', 'topic-dot'), el('span', '', topic.name));
-      button.addEventListener('click', () => chooseTopic(topic.id));
-      sidebarTopics.append(button);
-    });
-  }
+  const records=activeRecords(state);
+  $('#nav-total').textContent=records.length.toLocaleString();
+  $('#nav-trash').textContent=state.records.filter(isTrashed).length.toLocaleString();
+  const taskCount=trackerTasks(state,todayDate()).filter(task=>task.status==='todo'&&!task.needsReview).length;
+  $('#nav-tasks').textContent=taskCount.toLocaleString();$('#nav-tasks').hidden=!taskCount;
+  $('#source-status').textContent=state.records.length?`${countLabel(records.length)} imported`:'Waiting for an export';
+  $('#backup-button').disabled=!state.records.length;
+  $('.source-panel strong').textContent=state.channel.name||'Telegram archive';
   renderCollection();
 }
 function renderCollection() {
-  expensesUI.setActive(view==='finances');
-  tasksUI.setActive(view==='tasks');
-  $('.main-nav').querySelectorAll('[data-view]').forEach(link => {
-    const selected = link.dataset.view === view;
-    link.classList.toggle('active', selected);
-    if (selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
-  });
-  const title = activeTopic !== 'all' && view === 'library' ? topicById(activeTopic).name : viewTitles[view];
-  $('#breadcrumb-current').textContent = title;
-  $('#collection-title').textContent = title;
-  $('#section-eyebrow').textContent = view === 'metrics'?'TRACK YOUR RESULTS':view === 'checkups'?'LAST VISITS, IN CONTEXT':view === 'topics' ? 'FIND THE CONNECTIONS' : view === 'timeline' ? 'THROUGH THE YEARS' : view === 'saved' ? 'KEEP IT CLOSE' : view === 'overview' ? 'CONNECTED TO YOUR ORIGINAL RECORDS' : view === 'treatments' ? 'DATED MENTIONS, IN CONTEXT' : 'YOUR COLLECTION';
-  $('#display-options').hidden = ['tasks','finances','overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
-  $('#collection-toolbar').hidden = ['tasks','finances','topics','overview','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
-  $('#sort').closest('label').hidden = ['treatments','timeline'].includes(view);
-  $('#search').placeholder = view === 'documents' ? 'Search report text, document titles, and topics…' : view === 'treatments' ? 'Search medication names and history…' : 'Search your notes, documents, and topics…';
-  const filterRow = $('#filter-row');
-  filterRow.replaceChildren();
-  const counts = countsByTopic();
-  if (!['tasks','finances','topics','overview','treatments','metrics','checkups','vaccinations','hygiene','trash'].includes(view) && activeRecords(state).length) {
-    const items = [{ id:'all', name:'All topics' }, ...TOPICS.filter(topic => counts[topic.id])];
-    items.forEach(topic => {
-      const button = el('button', `filter-chip${activeTopic === topic.id ? ' active' : ''}`, topic.name);
-      button.type = 'button';
-      button.setAttribute('aria-pressed', String(activeTopic === topic.id));
-      button.addEventListener('click', () => { activeTopic = topic.id; pageLimit = 60; renderCollection(); });
-      filterRow.append(button);
-    });
+  expensesUI.setActive(view==='finances');tasksUI.setActive(view==='tasks');
+  const contextual=healthViews.has(view)&&view!=='treatments';healthAdd.hidden=!contextual;
+  if(contextual){$('.top-actions [data-new-record]').hidden=true;healthAdd.textContent=translateUI({metrics:'Add a result',checkups:'Add a visit',vaccinations:'Add vaccination',hygiene:'Add replacement'}[view]);}
+  const section=healthViews.has(view)?'health':['library','topics','timeline','documents','saved','trash'].includes(view)?'library':view;
+  $('.main-nav').querySelectorAll('[data-section]').forEach(link=>{const selected=link.dataset.section===section;link.classList.toggle('active',selected);if(selected)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
+  const title=view==='overview'?'Home':view==='library'?'Record archive':viewTitles[view];
+  $('#breadcrumb-current').textContent=translateUI(title);$('#collection-title').textContent=translateUI(title);
+  const healthNavigation=$('#health-navigation');healthNavigation.hidden=!healthViews.has(view);healthNavigation.replaceChildren();
+  if(!healthNavigation.hidden)for(const [route,label]of [['metrics','Health indicators'],['checkups','Visits'],['vaccinations','Vaccinations'],['hygiene','Personal care'],['treatments','Treatments']]){const link=el('a',view===route?'active':'',translateUI(label));link.href='#'+route;if(view===route)link.setAttribute('aria-current','page');healthNavigation.append(link);}
+  $('#display-options').hidden=view!=='library';
+  for(const mode of ['list','timeline','documents']){const button=$('#archive-'+mode);button.classList.toggle('selected',archiveMode===mode);button.setAttribute('aria-pressed',String(archiveMode===mode));}
+  $('#collection-toolbar').hidden=!['library','treatments'].includes(view);
+  $('#search').placeholder=translateUI(view==='treatments'?'Search medication names and history…':'Search records');
+  const filters=$('#record-filter-panel');filters.hidden=view!=='library';
+  if(view==='library'){
+    const topicSelect=$('#topic-filter');topicSelect.replaceChildren();
+    for(const topic of [{id:'all',name:'All topics'},...TOPICS.filter(topic=>countsByTopic()[topic.id])]){const option=el('option','',translateUI(topic.name));option.value=topic.id;topicSelect.append(option);}topicSelect.value=activeTopic;$('#record-scope').value=archiveScope;
+    filters.querySelector('summary').removeAttribute('data-i18n');filters.querySelector('summary').textContent=translateUI('Filters')+(activeTopic!=='all'||archiveScope!=='all'?' · '+translateUI('Applied'):'');
+    $('#sort').closest('label').hidden=archiveMode==='timeline';
   }
   const content = $('#collection-content');
   content.replaceChildren();
@@ -197,28 +181,14 @@ function renderCollection() {
   if (view === 'metrics') {renderMetrics(content);return;}
   if (view === 'checkups') {renderCheckups(content);return;}
   if (view === 'overview') { renderOverview(content); return; }
-  if (view === 'documents') { renderDocuments(content); return; }
+  if(view==='library'&&archiveMode==='documents'){renderDocuments(content);return;}
   if (view === 'treatments') { renderTreatments(content); return; }
-  if (view === 'topics') {
-    const notice = el('p', 'results-summary', 'Your original archive has been organized by care area. New imports use editable topic suggestions.');
-    const grid = el('div', 'topic-grid');
-    TOPICS.filter(topic => counts[topic.id]).forEach(topic => {
-      const button = el('button', 'topic-card');
-      button.type = 'button';
-      const symbol = el('span', `stat-icon ${topic.color}`); symbol.innerHTML = icon(topic.icon);
-      button.append(symbol, el('h3', '', topic.name), el('p', '', topic.description), el('span', 'topic-total', countLabel(counts[topic.id])));
-      button.addEventListener('click', () => chooseTopic(topic.id));
-      grid.append(button);
-    });
-    content.append(notice, grid);
-    return;
-  }
-  const filtered = filterRecords(state.records, {query:$('#search').value, topic:activeTopic, savedOnly:view === 'saved', sort:view === 'timeline' ? 'newest' : $('#sort').value});
+  const filtered = filterRecords(state.records, {query:$('#search').value, topic:activeTopic, savedOnly:archiveScope==='saved',sort:archiveMode==='timeline'?'newest':$('#sort').value});
   $('#results-summary').textContent = `${countLabel(filtered.length)}${activeTopic !== 'all' ? ` in ${topicById(activeTopic).name}` : ''}${$('#search').value.trim() ? ' found' : ''}`;
   if (!filtered.length) {
     const empty = el('div', 'empty-state');
     const image = el('div','empty-illustration'); image.innerHTML = `<span>${icon(view === 'saved' ? 'bookmark' : 'search')}</span>`;
-    empty.append(image, el('h3', '', view === 'saved' && !$('#search').value && activeTopic === 'all' ? 'Keep the useful things close.' : 'No records match just yet.'), el('p', '', view === 'saved' && !$('#search').value && activeTopic === 'all' ? 'Use the bookmark on any record to find it here later.' : 'Try a different search, or clear your topic filter.'));
+    empty.append(image, el('h3', '', archiveScope==='saved'&&!$('#search').value&&activeTopic==='all' ? 'Keep the useful things close.' : 'No records match just yet.'), el('p', '', archiveScope==='saved'&&!$('#search').value&&activeTopic==='all' ? 'Use the bookmark on any record to find it here later.' : 'Try a different search, or clear your topic filter.'));
     const reset = el('button', 'button button-secondary', 'Browse all records'); reset.type = 'button';
     reset.addEventListener('click', () => { $('#search').value = ''; activeTopic = 'all'; location.hash = 'library'; if(view === 'library') renderCollection(); });
     empty.append(reset); content.append(empty); return;
@@ -227,14 +197,13 @@ function renderCollection() {
   if (activeTopic !== 'all' && !$('#search').value.trim() && view === 'library') {
     const profile = archiveProjection(state).topicProfiles?.[activeTopic];
     if (profile?.length) {
-      const panel = el('section','care-profile');
-      panel.append(el('div','eyebrow','THE HISTORY IN CONTEXT'));
+      const panel=el('details','care-profile');panel.append(el('summary','',translateUI('Care area context')));
       profile.forEach(point => {const item=el('div','profile-point');item.append(el('p','',point.text),sourceButtons(point.sourceIds));panel.append(item);});
       content.append(panel);
     }
   }
-  if (view === 'timeline') {
-    content.append(el('p','archive-note','Dates stated in notes or documents are used when available. Otherwise, the Telegram posting date is shown.'));
+  if(archiveMode==='timeline'){
+
     const groups = new Map();
     const chronological = [...visible].sort((a,b) => (Date.parse(recordDate(b))||0)-(Date.parse(recordDate(a))||0));
     chronological.forEach(record => { const month = monthName(recordDate(record)); if (!groups.has(month)) groups.set(month, []); groups.get(month).push(record); });
@@ -255,21 +224,17 @@ function renderCollection() {
     more.addEventListener('click', () => { pageLimit += 60; renderCollection(); }); content.append(more);
   }
 }
-function renderOverview(content) {
-  const archive=archiveProjection(state);
+function renderOverview(content){
   tasksUI.renderPreview(content);
-  const actions=el('div','overview-actions');
-  for(const [route,label,symbol] of [['metrics','Track your health indicators','flask'],['checkups','See visits and screenings','calendar'],['vaccinations','Vaccination calendar','calendar'],['hygiene','Replacement reminders','leaf']]){const link=el('a','overview-action');link.href='#'+route;const image=el('span');image.innerHTML=icon(symbol);link.append(image,el('strong','',label));actions.append(link);}content.append(actions);
-  const latest = el('section','latest-panel');
-  const recent=[...archive.records].sort((a,b)=>String(recordDate(b)).localeCompare(String(recordDate(a)))).slice(0,2);
-  const latestHeader=el('div','panel-heading');latestHeader.append(el('h3','','Your latest detailed notes'));
-  latest.append(latestHeader);
-  const latestGrid=el('div','latest-grid');
-  recent.forEach(record=>{const topic=topicById(record.topic);const item=el('button','latest-record');item.type='button';const symbol=el('span','stat-icon '+topic.color);symbol.innerHTML=icon(topic.icon);item.append(symbol,el('span','latest-date',readableDate(recordDate(record))),el('strong','',record.title),el('span','latest-source',record.origin==='manual'?'Source record':`Original note #${record.messageId} · posted ${readableDate(record.date)}`));item.addEventListener('click',()=>openRecord(record.id));latestGrid.append(item);});
-  latest.append(latestGrid);content.append(latest);
+  const latest=el('section','latest-panel'),heading=el('div','panel-heading'),link=el('a','text-link',translateUI('All records'));link.href='#library';heading.append(el('h3','',translateUI('Recent records')),link);latest.append(heading);
+  const recent=[...activeRecords(state)].sort((a,b)=>String(recordDate(b)).localeCompare(String(recordDate(a)))).slice(0,3),list=el('div','latest-grid');
+  for(const record of recent){const item=el('button','latest-record');item.type='button';item.append(el('strong','',record.title),el('span','latest-date',readableDate(recordDate(record))));item.addEventListener('click',()=>openRecord(record.id));list.append(item);}latest.append(list);content.append(latest);
+}
+function renderHealthContext(content){
+  const archive=archiveProjection(state),details=el('details','health-context');details.append(el('summary','',translateUI('Archive summaries and laboratory panels')));
   const grid=el('div','overview-grid');
   (archive.overview || []).forEach(item=>{const topic=topicById(item.topic);const panel=el('article','overview-card');const symbol=el('span',`stat-icon ${topic.color}`);symbol.innerHTML=icon(topic.icon);panel.append(symbol,el('h3','',item.title),el('p','',item.text),sourceButtons(item.sourceIds));const button=el('button','text-link','Explore this care area');button.type='button';button.addEventListener('click',()=>chooseTopic(item.topic));panel.append(button);grid.append(panel);});
-  content.append(grid);
+  details.append(grid);
   const labs=el('section','lab-section');
   labs.append(el('div','eyebrow','FROM THE ORIGINAL LABORATORY REPORTS'),el('h3','','Results, over time'),el('p','archive-note','Dates below are sample dates. Values, units, and reference intervals are preserved from each report. No treatment changes are inferred from them.'));
   (archive.labPanels || []).forEach(panel=>{
@@ -277,7 +242,7 @@ function renderOverview(content) {
     const scroll=el('div','table-scroll');const table=el('table','results-table');const caption=el('caption','sr-only',panel.title+' laboratory history');table.append(caption);
     const header=el('tr');[(panel.rows[0]?.analyte?'Test':'Sample date'),'Result','Reference interval','Source'].forEach(label=>{const cell=el('th','',label);cell.scope='col';header.append(cell);});const head=el('thead');head.append(header);table.append(head);
     const body=el('tbody');panel.rows.forEach(row=>{const tr=el('tr');const date=el('td','',row.analyte || readableDate(row.date));const value=el('td','');value.append(el('strong','',row.value),el('span','result-unit',row.unit));const reference=el('td','reference-interval',row.reference);const source=el('td');source.append(sourceButtons([row.sourceId]));tr.append(date,value,reference,source);body.append(tr);});table.append(body);scroll.append(table);section.append(scroll);labs.append(section);
-  });content.append(labs);
+  });details.append(labs);content.append(details);
 }
 function openArchiveInfo(){
  const dialog=el('dialog','modal archive-info'),title=el('h2','',translateUI('About this library'));title.id='archive-info-title';dialog.setAttribute('aria-labelledby',title.id);dialog.append(title);
@@ -287,11 +252,11 @@ function openArchiveInfo(){
  const actions=el('div','form-actions'),help=el('button','button button-secondary',translateUI('Import & help')),close=el('button','button button-primary',translateUI('Close'));help.type=close.type='button';help.addEventListener('click',()=>{dialog.close();openImport();});close.addEventListener('click',()=>dialog.close());actions.append(help,close);dialog.append(actions);dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);openDialog(dialog);
 }
 function renderDocuments(content) {
-  const matchingRecords=filterRecords(state.records,{query:$('#search').value,topic:activeTopic,sort:$('#sort').value});
+  const matchingRecords=filterRecords(state.records,{query:$('#search').value,topic:activeTopic,savedOnly:archiveScope==='saved',sort:$('#sort').value});
   const documents=matchingRecords.flatMap(record=>record.attachments.map(attachment=>({record,attachment})));
-  $('#results-summary').textContent=`${documents.length} document references · includes the PDF extracted from the original ZIP`;
+  $('#results-summary').textContent=(getLanguage()==='ru'?'Документов: ':'Documents: ')+documents.length;
   if(!documents.length){content.append(el('div','empty-state','No documents match this search.'));return;}
-  content.append(el('p','archive-note','Search includes original message text, document titles, and text extracted from PDFs. Image scans can be opened in their original form.'));
+
   const grid=el('div','document-grid');
   documents.slice(0,pageLimit).forEach(({record,attachment})=>{
     const card=el('article','document-card');
@@ -316,53 +281,40 @@ function renderTreatments(content) {
   const additions=filterRecords(state.records,{query:$('#search').value}).filter(record=>record.clinical?.prescriptions?.length||(record.origin==='manual'&&(record.kind==='prescription'||record.topic==='treatment')));
   if(additions.length){content.append(el('h3','','Dated prescription records'));const grid=el('div','record-grid');additions.forEach(record=>grid.append(recordCard(record)));content.append(grid);}
 }
-function renderGuidance(id,compact=false) {
-  const guidance=WHO_GUIDANCE[id]||WHO_GUIDANCE.general;
-  const box=el('aside','guidance-box');
-  box.append(el('span','guidance-label','WHO frequency'),el('h4','',localized(guidance,'title')));
-  const details=compact?el('details','guidance-details'):box;
-  if(compact)details.append(el('summary','','Details & source'));
-  details.append(el('p','',localized(guidance,'text')));
-  const anchor=el('a','text-link',localized(guidance,'source'));anchor.href=guidance.url;anchor.target='_blank';anchor.rel='noopener noreferrer';details.append(anchor);
-  if(guidance.contextOnly)details.append(el('p','context-note','Source context, not a test-specific interval'));
-  if(compact)box.append(details);
-  return box;
+function renderGuidance(id){
+  const guidance=WHO_GUIDANCE[id]||WHO_GUIDANCE.general,box=el('details','guidance-box guidance-disclosure');
+  box.append(el('summary','',translateUI('Guidance & source')),el('h4','',localized(guidance,'title')),el('p','',localized(guidance,'text')));
+  const anchor=el('a','text-link',localized(guidance,'source'));anchor.href=guidance.url;anchor.target='_blank';anchor.rel='noopener noreferrer';box.append(anchor);
+  if(guidance.contextOnly)box.append(el('p','context-note','Source context, not a test-specific interval'));return box;
 }
-function renderCadenceEditor(scope,id,guidanceId) {
- const setting=cadenceSetting(state,scope,id,guidanceId,getLanguage());
- const form=el('form','cadence-editor');const label=el('label','','Check frequency');
- const input=el('textarea');input.rows=2;input.maxLength=200;input.value=setting.value;input.placeholder=setting.whoIntervalAvailable?'':translateUI('WHO does not specify a universal interval here.');input.setAttribute('aria-label',translateUI('Check frequency'));label.append(input);form.append(label);
+function renderCadenceEditor(scope,id,guidanceId){
+ const setting=cadenceSetting(state,scope,id,guidanceId,getLanguage()),details=el('details','cadence-disclosure');
+ const value=setting.value||translateUI('Not set'),short=value.length>90?value.slice(0,87)+'…':value;
+ details.append(el('summary','',translateUI('Check frequency')+': '+short));
+ const form=el('form','cadence-editor'),label=el('label','','Check frequency'),input=el('textarea');input.rows=2;input.maxLength=200;input.value=setting.value;input.placeholder=setting.whoIntervalAvailable?'':translateUI('WHO does not specify a universal interval here.');input.setAttribute('aria-label',translateUI('Check frequency'));label.append(input);form.append(label);
  form.append(el('span','cadence-origin',setting.custom?'Your setting':setting.whoIntervalAvailable?'WHO default':'No fixed WHO interval found'));
- const actions=el('div','cadence-actions');const save=el('button','button button-secondary','Save frequency');save.type='submit';actions.append(save);
+ const actions=el('div','cadence-actions'),save=el('button','button button-secondary','Save frequency');save.type='submit';actions.append(save);
  if(setting.custom){const reset=el('button','text-button','Restore WHO default');reset.type='button';reset.addEventListener('click',async()=>{reset.disabled=true;try{await commit({...state,cadenceOverrides:updateCadenceOverrides(state.cadenceOverrides,scope,id,null)});notify('WHO default restored.');}catch(error){notify(error.message);reset.disabled=false;}});actions.append(reset);}
- form.append(actions);form.addEventListener('submit',async event=>{event.preventDefault();save.disabled=true;try{await commit({...state,cadenceOverrides:updateCadenceOverrides(state.cadenceOverrides,scope,id,input.value)});notify('Frequency saved.');}catch(error){notify(error.message);save.disabled=false;}});
- return form;
+ form.append(actions);form.addEventListener('submit',async event=>{event.preventDefault();save.disabled=true;try{await commit({...state,cadenceOverrides:updateCadenceOverrides(state.cadenceOverrides,scope,id,input.value)});notify('Frequency saved.');}catch(error){notify(error.message);save.disabled=false;}});details.append(form);return details;
 }
 function renderMetrics(content) {
-  const header=el('div','tracking-heading');const intro=el('p','','Measurements are taken from original laboratory reports. Add new results to extend the history.');const add=el('button','button button-primary','Add a result');add.type='button';add.addEventListener('click',()=>openTrackingForm('measurement'));header.append(intro,add);content.append(header);
-  const cards=el('div','metric-cards');
-  METRIC_SPECS.filter(spec=>spec.featured).forEach(spec=>{
-    const series=measurementSeries(state,spec.id);const last=series.at(-1);const button=el('button',`metric-card${selectedMetric===spec.id?' active':''}`);button.type='button';button.setAttribute('aria-pressed',String(selectedMetric===spec.id));button.append(el('span','metric-name',localized(spec,'name')));
-    if(last){const value=el('strong','metric-value',formatNumber(last.canonical.value));value.append(el('span','metric-unit',last.canonical.unit));button.append(value,el('span','metric-date',readableDate(last.date)));}else button.append(el('span','','No measurements yet.'));
-    button.addEventListener('click',()=>{selectedMetric=spec.id;renderCollection();});cards.append(button);
-  });content.append(cards);
   const picker=el('label','metric-picker','Choose an indicator');const select=el('select');select.id='metric-select';
   METRIC_SPECS.forEach(spec=>{const option=el('option','',localized(spec,'name'));option.value=spec.id;select.append(option);});select.value=selectedMetric;select.addEventListener('change',()=>{selectedMetric=select.value;renderCollection();});picker.append(select);content.append(picker);
   const spec=METRIC_SPECS.find(item=>item.id===selectedMetric)||METRIC_SPECS[0];const series=measurementSeries(state,spec.id),last=series.at(-1);
-  const columns=el('div','metric-detail-grid');const graph=el('section','metric-chart-panel');const heading=el('div','panel-heading');heading.append(el('h3','',localized(spec,'name')),el('span','subtle-label',`${series.length} measurements`));graph.append(heading);
+  const columns=el('div','metric-detail-grid');const graph=el('section','metric-chart-panel');const heading=el('div','panel-heading');heading.append(el('h3','',localized(spec,'name')));if(last){const latest=el('div','metric-latest');latest.append(el('strong','',formatNumber(last.canonical.value)+' '+last.canonical.unit),el('span','',readableDate(last.date)));heading.append(latest);}graph.append(heading);
   if(series.length){graph.append(drawMetricChart(spec,series));if(series.length===1)graph.append(el('p','archive-note','Only one result is available. Add another result to see a trend.'));}
   else graph.append(el('p','archive-note','No measurements yet.'));
   const unitNote=el('p','chart-unit-note',`Chart units: ${spec.unit}. `);unitNote.append('Original units and reference intervals are preserved in the table.');graph.append(unitNote);
   if(spec.id==='ferritin')graph.append(el('p','chart-unit-note',getLanguage()==='ru'?'Для графика: 1 нг/мл = 1 мкг/л.':'For the chart: 1 ng/mL = 1 µg/L.'));
   if(spec.id==='tsh')graph.append(el('p','chart-unit-note',getLanguage()==='ru'?'Для графика: 1 мкМЕ/мл = 1 мМЕ/л.':'For the chart: 1 µIU/mL = 1 mIU/L.'));
   if(spec.id==='hemoglobin')graph.append(el('p','chart-unit-note',getLanguage()==='ru'?'При добавлении г/дл: 1 г/дл = 10 г/л.':'For added g/dL results: 1 g/dL = 10 g/L.'));
-  columns.append(graph);const aside=el('div','metric-side');if(last){const recent=el('div','metric-recency');recent.append(el('span','guidance-label','Latest recorded result'),el('strong','',readableDate(last.date)),el('span','elapsed-time',elapsedLabel(last.date)));aside.append(recent);}aside.append(renderCadenceEditor('metric',spec.id,spec.guidance),renderGuidance(spec.guidance));columns.append(aside);content.append(columns);
-  const panel=el('section','lab-panel measurement-history');panel.append(el('h4','','History of measurements'));const scroll=el('div','table-scroll');const table=el('table','results-table');const head=el('thead');const row=el('tr');['Sample date','Result','Reference interval','Source'].forEach(text=>{const th=el('th','',text);th.scope='col';row.append(th);});head.append(row);table.append(head);const body=el('tbody');
+  columns.append(graph);const aside=el('div','metric-side');aside.append(renderCadenceEditor('metric',spec.id,spec.guidance),renderGuidance(spec.guidance));columns.append(aside);content.append(columns);
+  const panel=el('details','lab-panel measurement-history');panel.append(el('summary','',translateUI('History of measurements')+' · '+series.length));const scroll=el('div','table-scroll');const table=el('table','results-table');const head=el('thead');const row=el('tr');['Sample date','Result','Reference interval','Source'].forEach(text=>{const th=el('th','',text);th.scope='col';row.append(th);});head.append(row);table.append(head);const body=el('tbody');
   [...series].reverse().forEach(item=>{
     const tr=el('tr');tr.append(el('td','',readableDate(item.date)));const value=el('td');value.append(el('strong','',formatNumber(item.value)),el('span','result-unit',item.unit));if(item.note)value.append(el('p','result-note',item.note));tr.append(value);const range=el('td');range.append(el('span','',item.refLow!=null&&item.refHigh!=null?`${formatNumber(item.refLow)}–${formatNumber(item.refHigh)}`:'Reference interval not provided'));
     if(item.refLow!=null&&item.refHigh!=null){const status=item.value<item.refLow?'Below this laboratory’s reference interval':item.value>item.refHigh?'Above this laboratory’s reference interval':'Within this laboratory’s reference interval';range.append(el('span',`reference-status${item.value<item.refLow||item.value>item.refHigh?' outside':''}`,status));}tr.append(range);
     const source=el('td');if(item.sourceId)source.append(sourceButtons([item.sourceId]));else{source.append(el('span','manual-label','Manual entry'));source.append(deleteTrackingButton('measurement',item.id));}tr.append(source);body.append(tr);
-  });table.append(body);scroll.append(table);panel.append(scroll,el('p','archive-note','Reference intervals come from each laboratory. The chart connects observations and does not determine a treatment plan.'));content.append(panel);content.append(guidanceFooter());
+  });table.append(body);scroll.append(table);panel.append(scroll,el('p','archive-note','Reference intervals come from each laboratory. The chart connects observations and does not determine a treatment plan.'));content.append(panel);renderHealthContext(content);content.append(guidanceFooter());
 }
 function drawMetricChart(spec,series) {
   const ns='http://www.w3.org/2000/svg';const make=(tag,attributes={},text)=>{const node=document.createElementNS(ns,tag);for(const [name,value]of Object.entries(attributes))node.setAttribute(name,String(value));if(text!==undefined)node.textContent=text;return node;};
@@ -380,27 +332,24 @@ function drawMetricChart(spec,series) {
   svg.append(make('text',{x:left,y:height-13,'text-anchor':'start',class:'chart-label'},shortDate(first)));if(series.length>1)svg.append(make('text',{x:width-right,y:height-13,'text-anchor':'end',class:'chart-label'},shortDate(last)));
   return svg;
 }
-function renderCheckups(content) {
-  const archive=archiveProjection(state);
-  const header=el('div','tracking-heading');header.append(el('p','','These are the latest documented dates in this archive. A later visit may simply be missing from the records.'));const add=el('button','button button-primary','Add a visit');add.type='button';add.addEventListener('click',()=>openTrackingForm('checkup'));header.append(add);content.append(header,el('p','archive-note','General screening intervals depend on age, test result, and risk group. A clinician’s individual plan is shown separately.'));
-  const grid=el('div','checkup-grid');
-  CHECKUP_SPECS.forEach(spec=>{
-    spec={...spec,...archive.checkupPlans?.[spec.id]};
-    const history=checkupHistory(state,spec.id),last=history[0];const card=el('article','checkup-card');const title=el('div','checkup-heading');const symbol=el('span','stat-icon blue');symbol.innerHTML=icon(spec.icon);title.append(symbol,el('h3','',localized(spec,'name')));card.append(title);
-    if(last){const recency=el('div','checkup-recency');recency.append(el('span','guidance-label','Last recorded date'),el('strong','',readableDate(last.date)),el('span','elapsed-time',elapsedLabel(last.date)));card.append(recency);if(last.sourceIds?.length)card.append(sourceButtons(last.sourceIds));else card.append(el('span','manual-label','Manual entry'));if(last.note)card.append(el('p','archive-note',last.note));}
-    else card.append(el('p','archive-note','No visits recorded yet.'));
-    if(spec.detail)card.append(el('p','archive-note',localized(spec,'detail')));
-    card.append(renderCadenceEditor('checkup',spec.id,spec.guidance),renderGuidance(spec.guidance,true));
-    if(spec.doctorPlan){const plan=el('div','recorded-plan');plan.append(el('strong','','Recorded clinician’s plan'),el('p','',localized(spec,'doctorPlan')),sourceButtons(spec.planSourceIds));card.append(plan);}
-    if(last?.nextDate){const plan=el('div','recorded-plan');plan.append(el('strong','','Your saved plan'),el('p','',readableDate(last.nextDate)));card.append(plan);}
-    if(history.length>1||history.some(item=>item.manual)){
-      const details=el('details','checkup-history');details.append(el('summary','','Recent history'));history.forEach(item=>{const line=el('div','checkup-history-line');line.append(el('span','',readableDate(item.date)));if(item.sourceIds?.length)line.append(sourceButtons(item.sourceIds));if(item.manual)line.append(deleteTrackingButton('checkup',item.id));details.append(line);});card.append(details);
-    }
-    const button=el('button','text-link checkup-add','Add a visit');button.type='button';button.addEventListener('click',()=>openTrackingForm('checkup',spec.id));card.append(button);grid.append(card);
-  });content.append(grid,guidanceFooter());
+function renderCheckups(content){
+ const archive=archiveProjection(state);content.append(el('p','archive-note',translateUI('Latest dates recorded in your archive.')));
+ const grid=el('div','checkup-grid');
+ for(let spec of CHECKUP_SPECS){
+  spec={...spec,...archive.checkupPlans?.[spec.id]};const history=checkupHistory(state,spec.id),last=history[0],card=el('article','checkup-card');
+  const heading=el('div','checkup-heading');heading.append(el('h3','',localized(spec,'name')));const add=el('button','text-button',translateUI('Add a visit'));add.type='button';add.addEventListener('click',()=>openTrackingForm('checkup',spec.id));heading.append(add);card.append(heading);
+  const dates=el('div','compact-dates');const previous=el('div');previous.append(el('span','guidance-label',translateUI('Last recorded date')),el('strong','',last?readableDate(last.date):translateUI('Not recorded')));if(last)previous.append(el('span','',elapsedLabel(last.date)));dates.append(previous);
+  const next=el('div');next.append(el('span','guidance-label',translateUI('Next planned date')),el('strong','',last?.nextDate?readableDate(last.nextDate):translateUI('Not set')));dates.append(next);card.append(dates,renderCadenceEditor('checkup',spec.id,spec.guidance));
+  if(spec.doctorPlan){const plan=el('details','recorded-plan');plan.append(el('summary','',translateUI('Recorded clinician’s plan')),el('p','',localized(spec,'doctorPlan')),sourceButtons(spec.planSourceIds));card.append(plan);}
+  const details=el('details','checkup-history');details.append(el('summary','',translateUI('Recent history')+' · '+history.length));
+  if(spec.detail)details.append(el('p','archive-note',localized(spec,'detail')));
+  for(const item of history){const line=el('div','checkup-history-line');line.append(el('span','',readableDate(item.date)));if(item.sourceIds?.length)line.append(sourceButtons(item.sourceIds));if(item.manual)line.append(deleteTrackingButton('checkup',item.id));if(item.note)line.append(el('p','archive-note',item.note));details.append(line);}
+  if(history.length||spec.detail)card.append(details);card.append(renderGuidance(spec.guidance));grid.append(card);
+ }
+ content.append(grid,guidanceFooter());
 }
 function guidanceFooter() {
-  const footer=el('p','guidance-footer');footer.append(el('span','','Guidance checked'),document.createTextNode(`: ${readableDate(GUIDANCE_REVIEWED)}. `),el('span','',getLanguage()==='ru'?'Общие рекомендации ВОЗ и планы из твоих записей показаны раздельно. Национальные требования к обследованиям здесь не оценивались.':'WHO population guidance and plans from your records are shown separately. National examination requirements have not been assessed here.'));return footer;
+  const footer=el('details','guidance-footer');footer.append(el('summary','',translateUI('About the recommendations'))); footer.append(el('span','','Guidance checked'),document.createTextNode(`: ${readableDate(GUIDANCE_REVIEWED)}. `),el('span','',getLanguage()==='ru'?'Общие рекомендации ВОЗ и планы из твоих записей показаны раздельно. Национальные требования к обследованиям здесь не оценивались.':'WHO population guidance and plans from your records are shown separately. National examination requirements have not been assessed here.'));return footer;
 }
 function deleteTrackingButton(type,id) {
   const button=el('button','delete-entry','Delete manual entry');button.type='button';button.addEventListener('click',async()=>{
@@ -456,18 +405,16 @@ function recordCard(record) {
   save.addEventListener('click', async () => { save.disabled = true; try { await toggleSaved(record.id); } catch (error) { save.disabled = false; notify(error.message); } });
   top.append(badge, save);
   const open = el('button', 'record-open', record.title); open.type = 'button'; open.addEventListener('click', () => openRecord(record.id));
-  const excerpt = record.summary || record.text.split('\n').filter(Boolean).slice(1).join(' ') || record.text || `${record.attachments.length} attachment(s)`;
+  const excerpt=(record.summary||record.text||'').replace(/^\[[^\]]+\]\s*[^:\n]+:\s*/u,'').replace(/[#*_`]/g,'').replace(/\s+/g,' ').trim();
   const footer = el('div', 'card-footer');
   const date = el('span', '', readableDate(recordDate(record)));
-  const source = el('span'); source.innerHTML = icon('telegram'); source.append(record.channelName || 'Telegram');
-  footer.append(date, source);
-  if(record.eventDate && record.date?.slice(0,10)!==record.eventDate){const posted=el('span','posted-label',`Posted ${readableDate(record.date)}`);footer.append(posted);}
+  footer.append(date);
   if(record.attachments.length){const attachmentCount=el('span','');attachmentCount.innerHTML=icon('file');attachmentCount.append(String(record.attachments.length));footer.append(attachmentCount);}
   card.append(top, open, el('p', 'record-excerpt', excerpt), footer);
   return card;
 }
 function chooseTopic(topic) {
-  activeTopic = topic; pageLimit = 60;
+  activeTopic=topic;archiveMode='list';archiveScope='all';pageLimit=60;
   if (location.hash !== '#library') location.hash = 'library';
   else { view = 'library'; renderCollection(); }
   closeMenu();
@@ -613,32 +560,43 @@ async function importFiles(fileList) {
   finally { importBusy = false; $('#import-file').disabled = false; $('#import-file').value = ''; }
 }
 
-function closeMenu() { $('#sidebar').classList.remove('open'); $('#menu-scrim').hidden = true; $('#menu-button').setAttribute('aria-expanded','false'); }
-function navigate() {
-  const requested = location.hash.slice(1)==='expenses'?'finances':location.hash.slice(1);
-  if (!Object.hasOwn(viewTitles,requested)) { if (requested !== 'main') { view = 'overview'; renderCollection(); } return; }
-  view = requested; pageLimit = 60;
-  if (view === 'topics') activeTopic = 'all';
-  if(['overview','treatments','metrics','checkups','vaccinations','hygiene'].includes(view))activeTopic='all';
-  renderCollection(); closeMenu();window.scrollTo({top:0});
+const mobileNavigation=window.matchMedia('(max-width:700px)');
+function syncNavigation(){
+  const mobile=mobileNavigation.matches,open=$('#sidebar').classList.contains('open');
+  $('#sidebar').inert=mobile&&!open;$('.workspace').inert=mobile&&open;
+  if(mobile&&!open)$('#sidebar').setAttribute('aria-hidden','true');else $('#sidebar').removeAttribute('aria-hidden');
+  $('#menu-scrim').hidden=!mobile||!open;$('#menu-button').setAttribute('aria-expanded',String(mobile&&open));
 }
-document.querySelectorAll('[data-import]').forEach(button => button.addEventListener('click',openImport));
-document.querySelectorAll('[data-about]').forEach(button=>button.addEventListener('click',openArchiveInfo));
+function closeMenu(restoreFocus=false){const wasOpen=$('#sidebar').classList.contains('open');$('#sidebar').classList.remove('open');syncNavigation();if(restoreFocus&&wasOpen&&mobileNavigation.matches)$('#menu-button').focus();}
+function navigate(){
+  let requested=location.hash.slice(1);if(requested==='expenses')requested='finances';
+  if(['timeline','documents','saved','topics'].includes(requested)){archiveMode=requested==='timeline'?'timeline':requested==='documents'?'documents':'list';archiveScope=requested==='saved'?'saved':'all';requested='library';}
+  if(!Object.hasOwn(viewTitles,requested)){if(requested==='main')return;requested='overview';}
+  view=requested;pageLimit=60;if(view!=='library')activeTopic='all';renderCollection();const menuWasOpen=$('#sidebar').classList.contains('open');closeMenu();if(menuWasOpen&&mobileNavigation.matches)$('#main').focus({preventScroll:true});window.scrollTo({top:0});
+}
+mobileNavigation.addEventListener('change',()=>{if(!mobileNavigation.matches)$('#sidebar').classList.remove('open');syncNavigation();});syncNavigation();
+document.querySelectorAll('[data-settings]').forEach(button=>button.addEventListener('click',()=>{closeMenu(true);openDialog($('#settings-dialog'));}));
+document.querySelectorAll('[data-settings-route]').forEach(link=>link.addEventListener('click',()=>$('#settings-dialog').close()));
+document.querySelectorAll('[data-import]').forEach(button=>button.addEventListener('click',()=>{$('#settings-dialog').close();openImport();}));
+document.querySelectorAll('[data-about]').forEach(button=>button.addEventListener('click',()=>{$('#settings-dialog').close();openArchiveInfo();}));
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click',() => button.closest('dialog').close()));
 document.querySelectorAll('dialog').forEach(dialog => {
   dialog.addEventListener('close',() => { lastDialogFocus?.focus(); });
   dialog.addEventListener('click',event => { if (event.target !== dialog) return; const box = dialog.getBoundingClientRect(); if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close(); });
 });
-$('#menu-button').addEventListener('click',() => { const open = $('#sidebar').classList.toggle('open'); $('#menu-scrim').hidden = !open; $('#menu-button').setAttribute('aria-expanded',String(open)); });
-$('#menu-scrim').addEventListener('click',closeMenu);
+$('#menu-button').addEventListener('click',()=>{$('#sidebar').classList.add('open');syncNavigation();$('#sidebar .nav-item').focus();});
+$('.main-nav').addEventListener('click',event=>{const link=event.target.closest('a');if(link&&link.getAttribute('href')===location.hash)closeMenu(true);});
+$('#close-navigation').addEventListener('click',()=>closeMenu(true));
+$('#menu-scrim').addEventListener('click',()=>closeMenu(true));
 window.addEventListener('hashchange',navigate);
 $('#search').addEventListener('input',() => { pageLimit = 60; renderCollection(); });
 $('#sort').addEventListener('change',() => { pageLimit = 60; renderCollection(); });
-$('#grid-view').addEventListener('click',() => setLayout('grid'));
-$('#list-view').addEventListener('click',() => setLayout('list'));
-function setLayout(value) { layout = value; for (const name of ['grid','list']) { $(`#${name}-view`).classList.toggle('selected',name===value); $(`#${name}-view`).setAttribute('aria-pressed',String(name===value)); } renderCollection(); }
+for(const mode of ['list','timeline','documents'])$('#archive-'+mode).addEventListener('click',()=>{archiveMode=mode;view='library';pageLimit=60;renderCollection();});
+$('#topic-filter').addEventListener('change',event=>{activeTopic=event.target.value;pageLimit=60;renderCollection();});
+$('#record-scope').addEventListener('change',event=>{archiveScope=event.target.value;pageLimit=60;renderCollection();});
 document.addEventListener('keydown',event => {
-  if (event.key === 'Escape') closeMenu();
+  if(event.key==='Escape')closeMenu(true);
+  if(event.key==='Tab'&&mobileNavigation.matches&&$('#sidebar').classList.contains('open')){const controls=[...$('#sidebar').querySelectorAll('a[href],button:not([disabled])')],first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}
   if (event.key === '/' && !['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault();if(view==='tasks'){document.querySelector('.tasks-page [name="query"]')?.focus();return;}if(view==='finances'){document.querySelector('[name="expenseText"]')?.focus();return;} if(['topics','overview'].includes(view)) {location.hash='library';view='library';renderCollection();} $('#search').focus(); }
 });
 $('#import-file').addEventListener('change',event => importFiles(event.target.files));

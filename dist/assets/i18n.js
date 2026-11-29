@@ -49,6 +49,12 @@ Object.assign(RU,{'1 record imported':'Импортировано записей
 
 Object.assign(RU,{'Open navigation':'Открыть меню','Please enable JavaScript to search and organize this library.':'Включи JavaScript, чтобы искать и упорядочивать записи.'});
 
+Object.assign(RU,{
+ 'Home':'Главное','Record archive':'Записи','Settings':'Настройки','Filters':'Фильтры','Applied':'Применены','Main sections':'Основные разделы','Health sections':'Разделы здоровья','Record views':'Вид записей','Show records':'Показать','Search records':'Поиск записей','Close navigation':'Закрыть меню',
+ 'Visits':'Визиты','Vaccinations':'Прививки','Personal care':'Уход','Treatments':'Лечение','Add record':'Добавить запись','Add a new record':'Добавить запись','Add vaccination':'Добавить прививку','Add replacement':'Добавить замену','Recent records':'Последние записи','Care area context':'О направлении',
+ 'Archive summaries and laboratory panels':'Сводки и исходные анализы','Guidance & source':'Рекомендация и источник','Not set':'Не задана','Not recorded':'Не записана','Next planned date':'Следующая дата','Latest dates recorded in your archive.':'Последние даты, сохранённые в архиве.','About the recommendations':'О рекомендациях'
+});
+
 export function translateUI(text) {
  if(language!=='ru')return text;
  const value=String(text), trimmed=value.trim();
