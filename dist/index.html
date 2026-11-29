@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="assets/records.css">
   <link rel="stylesheet" href="assets/expenses.css">
   <link rel="stylesheet" href="assets/tasks.css">
+  <link rel="stylesheet" href="assets/workspace.css">
   <script defer src="assets/auth-client.js"></script>
   <script defer src="assets/app.bundle.js"></script>
 </head>
@@ -24,43 +25,42 @@
         <span class="brand-mark" aria-hidden="true"><svg viewbox="0 0 40 40"><path d="M20 7v26M7 20h26"/><path d="M10.8 10.8l18.4 18.4M10.8 29.2l18.4-18.4"/></svg></span>
         <span><span data-i18n="Health">Здоровье</span><span class="brand-second"><span data-i18n="Records">Айжан</span></span></span>
       </a>
-      <div class="space-label"><span data-i18n="PERSONAL LIBRARY">ЛИЧНЫЙ АРХИВ</span></div>
-      <nav class="main-nav">
-        <a href="#tasks" data-view="tasks" class="nav-item"><span data-icon="check"></span><span data-i18n="Tasks">Задачи</span><span class="nav-count" id="nav-tasks">0</span></a>
-        <a href="#finances" data-view="finances" class="nav-item"><span data-icon="wallet"></span><span data-i18n="Finances">Финансы</span></a>
-        <a href="#overview" data-view="overview" class="nav-item active"><span data-icon="sun"></span><span><span data-i18n="Overview">Обзор</span></span></a>
-        <a href="#metrics" data-view="metrics" class="nav-item"><span data-icon="flask"></span><span><span data-i18n="Health indicators">Показатели</span></span></a>
-        <a href="#checkups" data-view="checkups" class="nav-item"><span data-icon="calendar"></span><span><span data-i18n="Visits &amp; screenings">Визиты и обследования</span></span></a>
-        <a href="#vaccinations" data-view="vaccinations" class="nav-item"><span data-icon="calendar"></span><span><span data-i18n="Vaccination calendar">Календарь прививок</span></span></a>
-        <a href="#hygiene" data-view="hygiene" class="nav-item"><span data-icon="leaf"></span><span><span data-i18n="Replacement reminders">Замена щётки и мочалки</span></span></a>
-        <a href="#library" data-view="library" class="nav-item"><span data-icon="library"></span><span><span data-i18n="All records">Все записи</span></span><span class="nav-count" id="nav-total">0</span></a>
-        <a href="#topics" data-view="topics" class="nav-item"><span data-icon="grid"></span><span><span data-i18n="Care areas">Направления</span></span></a>
-        <a href="#timeline" data-view="timeline" class="nav-item"><span data-icon="calendar"></span><span><span data-i18n="Timeline">Хронология</span></span></a>
-        <a href="#documents" data-view="documents" class="nav-item"><span data-icon="file"></span><span><span data-i18n="Documents">Документы</span></span></a>
-        <a href="#trash" data-view="trash" class="nav-item"><span data-icon="trash"></span><span><span data-i18n="Trash">Корзина</span></span><span class="nav-count" id="nav-trash">0</span></a>
-        <a href="#treatments" data-view="treatments" class="nav-item"><span data-icon="pill"></span><span><span data-i18n="Treatment history">История лечения</span></span></a>
-        <a href="#saved" data-view="saved" class="nav-item"><span data-icon="bookmark"></span><span><span data-i18n="Saved">Избранное</span></span><span class="nav-count" id="nav-saved">0</span></a>
+      <nav class="main-nav" aria-label="Основные разделы" data-i18n-aria-label="Main sections">
+        <a href="#overview" data-section="overview" class="nav-item active"><span data-icon="sun"></span><span data-i18n="Home">Главное</span></a>
+        <a href="#tasks" data-section="tasks" class="nav-item"><span data-icon="check"></span><span data-i18n="Tasks">Задачи</span><span class="nav-count" id="nav-tasks">0</span></a>
+        <a href="#metrics" data-section="health" class="nav-item"><span data-icon="flask"></span><span data-i18n="Health">Здоровье</span></a>
+        <a href="#finances" data-section="finances" class="nav-item"><span data-icon="wallet"></span><span data-i18n="Finances">Финансы</span></a>
+        <a href="#library" data-section="library" class="nav-item"><span data-icon="library"></span><span data-i18n="Record archive">Записи</span><span class="nav-count" id="nav-total">0</span></a>
       </nav>
-      <div class="sidebar-topics" id="sidebar-topics"></div>
       <div class="sidebar-bottom">
-        <div class="source-panel"><span class="source-icon" data-icon="telegram"></span><div><strong><span data-i18n="Telegram archive">Архив Telegram</span></strong><span id="source-status"><span data-i18n="Waiting for an export">Ожидается экспорт</span></span></div></div>
-        <button type="button" class="nav-item utility" data-new-record><span data-icon="plus"></span><span><span data-i18n="Add a new record">Добавить новую запись</span></span></button><button type="button" class="nav-item utility" data-password><span data-icon="lock"></span><span><span data-i18n="Change password">Сменить пароль</span></span></button><button type="button" class="nav-item utility" data-logout><span data-icon="close"></span><span><span data-i18n="Sign out on all devices">Выйти на всех устройствах</span></span></button><button type="button" class="nav-item utility" id="backup-button"><span data-icon="download"></span><span><span data-i18n="Download backup">Скачать резервную копию</span></span></button>
-        <button type="button" class="nav-item utility" data-import><span data-icon="help"></span><span><span data-i18n="Import &amp; help">Импорт и справка</span></span></button>
-        <div class="profile"><div class="avatar">A</div><div><strong><span data-i18n="Aijan’s space">Пространство Айжан</span></strong><span><span data-i18n="Personal knowledge library">Личная база знаний</span></span></div></div>
+        <button type="button" class="nav-item utility" data-settings><span data-icon="grid"></span><span data-i18n="Settings">Настройки</span></button>
+        <button type="button" class="button button-secondary close-navigation" id="close-navigation" data-i18n="Close navigation">Закрыть меню</button>
       </div>
     </aside>
     <div class="workspace">
       <header class="topbar">
         <button class="icon-button mobile-menu" id="menu-button" type="button" aria-label="Открыть меню" aria-controls="sidebar" aria-expanded="false" data-i18n-aria-label="Open navigation"><span data-icon="menu"></span></button>
-        <div class="breadcrumb"><span data-icon="leaf"></span><span><span data-i18n="My space">Мой архив</span></span><span class="breadcrumb-divider">/</span><strong id="breadcrumb-current"><span data-i18n="At a glance">Главное</span></strong></div>
-        <div class="top-actions"><label class="select-field language-field"><span class="sr-only"><span data-i18n="Language">Язык</span></span><select id="language-select" aria-label="Язык" data-i18n-aria-label="Language"><option value="ru" selected>Русский</option><option value="en">English</option></select><span data-icon="chevron"></span></label><span class="private-badge"><span data-icon="lock"></span><span data-i18n="Personal archive">Личный архив</span></span><button class="button button-primary button-small" type="button" data-new-record><span data-icon="plus"></span><span data-i18n="Add a new record">Добавить новую запись</span></button></div>
+        <div class="breadcrumb"><strong id="breadcrumb-current">Главное</strong></div>
+        <div class="top-actions"><button class="button button-primary button-small" type="button" data-new-record><span data-icon="plus"></span><span data-i18n="Add record">Добавить запись</span></button></div>
       </header>
       <main id="main" tabindex="-1">
         <div class="cloud-status" id="cloud-status" role="status" aria-live="polite"></div>
         <section class="collection" aria-labelledby="collection-title">
-          <div class="section-heading"><div><span class="eyebrow section-eyebrow" id="section-eyebrow"><span data-i18n="CONNECTED TO YOUR ORIGINAL RECORDS">СО ССЫЛКАМИ НА ИСХОДНЫЕ ЗАПИСИ</span></span><h2 id="collection-title"><span data-i18n="At a glance">Главное</span></h2></div><div class="display-options" id="display-options" hidden><button class="icon-button selected" type="button" id="grid-view" aria-label="Плитки" aria-pressed="true" data-i18n-aria-label="Grid view"><span data-icon="grid"></span></button><button class="icon-button" type="button" id="list-view" aria-label="Список" aria-pressed="false" data-i18n-aria-label="List view"><span data-icon="list"></span></button></div></div>
-          <div class="collection-toolbar" id="collection-toolbar" hidden><div class="search-field"><span data-icon="search"></span><input id="search" type="search" placeholder="Поиск по заметкам, ссылкам и темам…" aria-label="Поиск по всем записям" autocomplete="off" data-i18n-placeholder="Search your notes, links, and topics…" data-i18n-aria-label="Search all records"><kbd>/</kbd></div><label class="select-field"><span class="sr-only"><span data-i18n="Sort records">Сортировка записей</span></span><select id="sort"><option value="newest" data-i18n="Newest first">Сначала новые</option><option value="oldest" data-i18n="Oldest first">Сначала старые</option><option value="title" data-i18n="Title A–Z">По названию</option></select><span data-icon="chevron"></span></label></div>
-          <div class="filter-row" id="filter-row"></div>
+          <div class="section-heading"><h2 id="collection-title">Главное</h2></div>
+          <nav class="section-tabs" id="health-navigation" aria-label="Разделы здоровья" data-i18n-aria-label="Health sections" hidden></nav>
+          <div class="archive-views" id="display-options" role="group" aria-label="Вид записей" data-i18n-aria-label="Record views" hidden>
+            <button type="button" id="archive-list" data-i18n="List view">Список</button>
+            <button type="button" id="archive-timeline" data-i18n="Timeline">Хронология</button>
+            <button type="button" id="archive-documents" data-i18n="Documents">Документы</button>
+          </div>
+          <div class="collection-toolbar" id="collection-toolbar" hidden>
+            <div class="search-field"><span data-icon="search"></span><input id="search" type="search" placeholder="Поиск записей" aria-label="Поиск по всем записям" autocomplete="off" data-i18n-placeholder="Search records" data-i18n-aria-label="Search all records"></div>
+          </div>
+          <details class="record-filters" id="record-filter-panel" hidden><summary data-i18n="Filters">Фильтры</summary><div class="record-filter-fields">
+            <label><span data-i18n="Topic">Направление</span><select id="topic-filter"></select></label>
+            <label><span data-i18n="Show records">Показать</span><select id="record-scope"><option value="all" data-i18n="All records">Все записи</option><option value="saved" data-i18n="Saved">Избранное</option></select></label>
+            <label><span data-i18n="Sort records">Сортировка записей</span><select id="sort"><option value="newest" data-i18n="Newest first">Сначала новые</option><option value="oldest" data-i18n="Oldest first">Сначала старые</option><option value="title" data-i18n="Title A–Z">По названию</option></select></label>
+          </div></details>
           <div id="results-summary" class="results-summary" role="status" aria-live="polite"></div>
           <div id="collection-content"></div>
         </section>
@@ -69,6 +69,19 @@
     </div>
   </div>
   <div class="menu-scrim" id="menu-scrim" hidden></div>
+  <dialog id="settings-dialog" class="modal settings-modal" aria-labelledby="settings-title">
+    <div class="modal-heading"><h2 id="settings-title" data-i18n="Settings">Настройки</h2><button type="button" class="icon-button" data-close aria-label="Закрыть" data-i18n-aria-label="Close"><span data-icon="close"></span></button></div>
+    <label class="settings-language"><span data-i18n="Language">Язык</span><select id="language-select" aria-label="Язык" data-i18n-aria-label="Language"><option value="ru" selected>Русский</option><option value="en">English</option></select></label>
+    <div class="settings-actions">
+      <button type="button" class="nav-item" data-password><span data-icon="lock"></span><span data-i18n="Change password">Сменить пароль</span></button>
+      <button type="button" class="nav-item" id="backup-button"><span data-icon="download"></span><span data-i18n="Download backup">Скачать резервную копию</span></button>
+      <button type="button" class="nav-item" data-import><span data-icon="upload"></span><span data-i18n="Import records">Импорт записей</span></button>
+      <a href="#trash" class="nav-item" data-settings-route><span data-icon="trash"></span><span data-i18n="Trash">Корзина</span><span class="nav-count" id="nav-trash">0</span></a>
+      <button type="button" class="nav-item" data-about><span data-icon="help"></span><span data-i18n="About this library">Об архиве</span></button>
+      <button type="button" class="nav-item" data-logout><span data-icon="close"></span><span data-i18n="Sign out on all devices">Выйти на всех устройствах</span></button>
+    </div>
+    <div class="source-panel"><span class="source-icon" data-icon="telegram"></span><div><strong data-no-translate>Архив Telegram</strong><span id="source-status">Ожидается экспорт</span></div></div>
+  </dialog>
   <dialog id="import-dialog" class="modal import-modal" aria-labelledby="import-title"><div class="modal-heading"><span class="modal-symbol" data-icon="telegram"></span><button type="button" class="icon-button" data-close aria-label="Закрыть импорт" data-i18n-aria-label="Close import"><span data-icon="close"></span></button></div><div class="eyebrow"><span data-i18n="FROM CHANNEL TO COLLECTION">ИЗ КАНАЛА В АРХИВ</span></div><h2 id="import-title"><span data-i18n="Give your notes a home.">Собери записи в одном месте.</span></h2><p class="modal-intro"><span data-i18n="Import a Telegram export to turn your channel into a searchable library. Original messages stay intact.">Импортируй экспорт Telegram, чтобы добавить записи в архив с поиском. Исходные сообщения сохраняются.</span></p><div class="dropzone" id="dropzone"><span data-icon="upload"></span><strong><span data-i18n="Drop your export here">Перетащи экспорт сюда</span></strong><span><span data-i18n="Telegram JSON, HTML, or a library backup">JSON или HTML из Telegram либо резервная копия архива</span></span><label class="button button-primary" for="import-file"><span data-i18n="Choose files">Выбрать файлы</span></label><input id="import-file" type="file" accept=".json,.html,.htm" multiple class="sr-only"></div><div class="import-progress" id="import-progress" role="status" aria-live="polite"></div><details class="export-help" open><summary><span data-i18n="How to export a Telegram channel">Как экспортировать Telegram-канал</span></summary><ol><li><span data-i18n="In Telegram Desktop, open the channel and choose Export chat history from its menu.">В Telegram Desktop открой канал и выбери в его меню «Экспорт истории чата».</span></li><li><span data-i18n="Choose JSON if available. HTML exports are also supported.">Выбери JSON, если он доступен. Экспорты HTML тоже поддерживаются.</span></li><li><span data-i18n="Import result.json, or choose all messages.html pages from the exported folder.">Импортируй result.json или выбери все страницы messages.html из экспортированной папки.</span></li></ol><p><span data-i18n="If your Telegram app has no export option, use the cross-platform Telegram Desktop app. The native macOS app may not offer exports.">Если в твоём приложении нет экспорта, используй Telegram Desktop. В нативном приложении Telegram для macOS этой функции может не быть.</span></p></details><div class="storage-note"><span data-icon="lock"></span><p><strong><span data-i18n="Your records are saved in Cloudflare R2.">Твои записи сохраняются в Cloudflare R2.</span></strong> <span data-i18n="Imports, notes, indicators, and original files are available on your other devices after signing in. A downloaded JSON backup contains records and links to your private originals.">Импортированные записи, заметки, показатели и оригиналы доступны на других устройствах после входа. Скачиваемая резервная копия JSON содержит записи и ссылки на закрытые оригиналы.</span></p></div></dialog>
   <dialog id="record-dialog" class="modal record-modal" aria-labelledby="record-title"><div class="record-dialog-top"><span class="record-label"><span data-i18n="ORIGINAL RECORD">ИСХОДНАЯ ЗАПИСЬ</span></span><div><button class="icon-button" id="record-save" type="button" aria-label="В избранное" data-i18n-aria-label="Save record"><span data-icon="bookmark"></span></button><button class="icon-button" data-close type="button" aria-label="Закрыть запись" data-i18n-aria-label="Close record"><span data-icon="close"></span></button></div></div><div id="record-meta" class="record-meta"></div><h2 id="record-title"></h2><div id="record-body" class="record-body"></div><div id="record-attachments"></div><div class="record-source" id="record-source"></div><form id="record-edit"><h3><span data-i18n="Make it yours">Твои пометки</span></h3><label><span data-i18n="Title">Название</span><input id="edit-title" maxlength="160" required></label><label><span data-i18n="Topic">Направление</span><select id="edit-topic"></select></label><label><span data-i18n="Your notes">Твои заметки</span><textarea id="edit-notes" rows="3" placeholder="Что хочется запомнить?" data-i18n-placeholder="What would you like to remember?"></textarea></label><div class="form-actions"><span id="notes-status" role="status"></span><button class="button button-primary" type="submit"><span data-i18n="Save changes">Сохранить изменения</span></button></div></form></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

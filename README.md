@@ -14,11 +14,21 @@ Financial data shares the existing authenticated R2 archive. Version 1 expense d
 is migrated without changing transaction identities or amounts. No bank connection,
 live market feed, exchange-rate service or paid AI service is required.
 
-The home page opens directly on records and useful links. Archive coverage and
-source statistics are available on request through About this library.
+Five main sections keep navigation focused: Home, Tasks, Health, Finances and Records.
+The home page shows upcoming tasks and recent records. Health groups indicators,
+visits, vaccines, personal care and treatment history. Records share list, timeline
+and document views with topic and saved-record filters. Settings hold language,
+password, import, backup and Trash. Source summaries and guidance stay available
+in disclosures, and originals remain linked. The mobile drawer is inert when closed.
+
+Finance text entry uses compact review rows that expand for corrections. Empty
+archives hide unused filtering and export controls. Attributed guidance and frequency
+settings remain editable without adding medical recommendations.
 
 Tasks are derived from source plans, dated follow-ups, vaccination plans and the
-replacement calendar. Uncertain and past source plans are marked for review.
+replacement calendar. Uncertain and past source plans stay in a separate review queue.
+Short task titles retain the full source evidence, and matching follow-ups are
+combined without deleting stored task identities or completion history.
 Users can prioritize, edit deadlines, complete, reopen or hide tasks, and create
 their own repeating tasks. Completing a replacement records its actual date in
 the shared care history and calculates the next reminder from the saved interval.

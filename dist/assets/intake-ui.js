@@ -13,18 +13,19 @@ export function configureIntake({getState,commit,uploadImages,openDialog,notify,
   controller?.abort();controller=new AbortController();const signal=controller.signal;
   let images=[],draft=null,busy=false,measurementRows=[],visitRows=[],careRows=[],clinicalFields={};
   dialog.replaceChildren();
-  const heading=make('div','modal-heading');const title=make('h2','',t('Add a new record','Добавить новую запись'));title.id='intake-title';
+  const heading=make('div','modal-heading');const title=make('h2','',t('Add record','Добавить запись'));title.id='intake-title';
   const close=make('button','icon-button','×');close.type='button';close.setAttribute('aria-label',t('Close','Закрыть'));close.addEventListener('click',()=>dialog.close());heading.append(title,close);
   const intro=make('p','modal-intro',t('Add a photo or text. Review what was found, then save it to your archive and trackers.','Добавь изображение или текст. Проверь найденные данные и сохрани запись в архив и историю здоровья.'));
   const rawLabel=make('label','intake-label',t('Text or notes','Текст или заметки'));
-  const raw=make('textarea');raw.rows=7;raw.maxLength=30000;raw.placeholder=t('For example: 20.11.2026. Ferritin 32 ng/mL.','Например: 20.11.2026. Ферритин 32 нг/мл.');rawLabel.append(raw);
+  const raw=make('textarea');raw.rows=4;raw.maxLength=30000;raw.placeholder=t('For example: 20.11.2026. Ferritin 32 ng/mL.','Например: 20.11.2026. Ферритин 32 нг/мл.');rawLabel.append(raw);
   const drop=make('div','intake-dropzone');
   const choose=make('label','button button-secondary',t('Add images','Добавить изображения'));
   const file=make('input','sr-only');file.type='file';file.accept='image/png,image/jpeg,image/webp';file.multiple=true;choose.append(file);
   drop.append(choose,make('span','',t('Drop or paste images here · PNG, JPEG, WebP · up to 3 × 8 MB','Перетащи или вставь изображения · PNG, JPEG, WebP · до 3 по 8 МБ')));
   const previews=make('div','intake-images');
-  const privacy=make('p','archive-note',t('Images are recognized on this device. The recognition engine and Russian/English language files load from jsDelivr when needed. Your images are not sent there.','Изображения распознаются на этом устройстве. Движок и языковые файлы загружаются с jsDelivr по мере необходимости. Сами изображения туда не отправляются.'));
-  const controls=make('div','intake-controls');const analyze=make('button','button button-primary',t('Recognize and organize','Распознать и разобрать'));analyze.type='button';
+  const privacyText=make('p','archive-note',t('Images are recognized on this device. The recognition engine and Russian/English language files load from jsDelivr when needed. Your images are not sent there.','Изображения распознаются на этом устройстве. Движок и языковые файлы загружаются с jsDelivr по мере необходимости. Сами изображения туда не отправляются.'));
+  const privacy=make('details','recognition-help');privacy.append(make('summary','',t('How recognition works','Как работает распознавание')),privacyText);
+  const controls=make('div','intake-controls');const analyze=make('button','button button-primary',t('Review data','Проверить данные'));analyze.type='button';
   const textOnly=make('button','text-button',t('Organize text without image recognition','Разобрать текст без распознавания изображений'));textOnly.type='button';textOnly.hidden=true;controls.append(analyze,textOnly);
   const status=make('p','entry-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const preview=make('form','intake-review');preview.hidden=true;
@@ -136,7 +137,7 @@ export function configureIntake({getState,commit,uploadImages,openDialog,notify,
    }catch(error){status.textContent=error.message;save.disabled=false;}
    finally{if(!signal.aborted)busyState(false);}
   });
-  dialog.append(heading,intro,rawLabel,drop,previews,privacy,controls,status,preview);
+  dialog.append(heading,rawLabel,drop,previews,controls,status,preview,privacy);
   dialog.addEventListener('close',()=>controller?.abort(),{once:true});openDialog(dialog);raw.focus();
  }
  document.querySelectorAll('[data-new-record]').forEach(button=>button.addEventListener('click',openNewRecord));
