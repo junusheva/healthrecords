@@ -5,6 +5,7 @@ export const getLanguage = () => language;
 export const localized = (item,key) => language==='ru' && item[`${key}Ru`] ? item[`${key}Ru`] : item[key];
 
 const RU = {
+ 'Finances':'Финансы','Add transaction':'Добавить операцию',
  'Expenses':'Расходы','Add expense':'Добавить расход',
  'Vaccination calendar':'Календарь прививок','Replacement reminders':'Замена щётки и мочалки',
  'Your records are saved in Cloudflare R2.':'Твои записи сохраняются в Cloudflare R2.',

@@ -50,7 +50,7 @@ const el = (tag, className, text) => {
 function hydrateIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon)); }
 hydrateIcons();
 
-const viewTitles = { overview:'At a glance', expenses:'Expenses', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
+const viewTitles = { overview:'At a glance', finances:'Finances', metrics:'Health indicators', checkups:'Visits & screenings', vaccinations:'Vaccination calendar', hygiene:'Replacement reminders', library:'All records', topics:'Care areas', timeline:'Timeline', documents:'Documents', treatments:'Treatment history', saved:'Saved for later',trash:'Trash' };
 let state = { schemaVersion:1, channel:{name:'Telegram archive'}, records:[] };
 let database;
 let view = 'overview';
@@ -66,7 +66,7 @@ let languageController;
 let cloudCommitBusy=false;
 const cloud=createCloudArchive({onStatus:status=>{
  const labels={loading:'Loading your records from Cloudflare…',ready:'Records loaded from Cloudflare',saving:'Saving to Cloudflare…',saved:'Saved in Cloudflare R2',error:'Changes have not been saved'};
- const node=document.getElementById('cloud-status');if(node)node.textContent=typeof translateUI==='function'?translateUI(labels[status]||''):labels[status]||'';
+ const node=document.getElementById('cloud-status');if(node)node.textContent=['ready','saved'].includes(status)?'':translateUI(labels[status]||'');
 }});
 
 function notify(message) {
@@ -133,16 +133,12 @@ const expensesUI=configureExpensesUI({getState:()=>state,commit,notify,todayDate
 function render() {
   const records=activeRecords(state),saved = records.filter(record => record.saved).length;
   const counts = countsByTopic();
-  $('#stat-records').textContent = records.length.toLocaleString();
-  $('#stat-documents').textContent = new Set(allDocuments().map(({attachment})=>attachment.url||attachment.name)).size.toLocaleString();
-  $('#stat-careareas').textContent = Object.values(counts).filter(Boolean).length;
   $('#nav-total').textContent = records.length.toLocaleString();
   $('#nav-trash').textContent = state.records.filter(isTrashed).length.toLocaleString();
   $('#nav-saved').textContent = saved.toLocaleString();
   $('#source-status').textContent = state.records.length ? `${countLabel(records.length)} imported` : 'Waiting for an export';
   $('#backup-button').disabled = !state.records.length;
   $('.source-panel strong').textContent = state.channel.name || 'Telegram archive';
-  $('#archive-range').textContent = state.coverage ? `${readableDate(state.coverage.firstPosted)} — ${readableDate(state.coverage.lastPosted)} · Telegram archive` : '';
   const sidebarTopics = $('#sidebar-topics');
   sidebarTopics.replaceChildren();
   if (records.length) {
@@ -158,9 +154,7 @@ function render() {
   renderCollection();
 }
 function renderCollection() {
-  expensesUI.setActive(view==='expenses');
-  $('#welcome').hidden=view!=='overview';
-  $('.stats-grid').hidden=view!=='overview';
+  expensesUI.setActive(view==='finances');
   $('.main-nav').querySelectorAll('[data-view]').forEach(link => {
     const selected = link.dataset.view === view;
     link.classList.toggle('active', selected);
@@ -170,14 +164,14 @@ function renderCollection() {
   $('#breadcrumb-current').textContent = title;
   $('#collection-title').textContent = title;
   $('#section-eyebrow').textContent = view === 'metrics'?'TRACK YOUR RESULTS':view === 'checkups'?'LAST VISITS, IN CONTEXT':view === 'topics' ? 'FIND THE CONNECTIONS' : view === 'timeline' ? 'THROUGH THE YEARS' : view === 'saved' ? 'KEEP IT CLOSE' : view === 'overview' ? 'CONNECTED TO YOUR ORIGINAL RECORDS' : view === 'treatments' ? 'DATED MENTIONS, IN CONTEXT' : 'YOUR COLLECTION';
-  $('#display-options').hidden = ['expenses','overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
-  $('#collection-toolbar').hidden = ['expenses','topics','overview','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
+  $('#display-options').hidden = ['finances','overview','topics','treatments','documents','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
+  $('#collection-toolbar').hidden = ['finances','topics','overview','metrics','checkups','vaccinations','hygiene','trash'].includes(view);
   $('#sort').closest('label').hidden = ['treatments','timeline'].includes(view);
   $('#search').placeholder = view === 'documents' ? 'Search report text, document titles, and topics…' : view === 'treatments' ? 'Search medication names and history…' : 'Search your notes, documents, and topics…';
   const filterRow = $('#filter-row');
   filterRow.replaceChildren();
   const counts = countsByTopic();
-  if (!['expenses','topics','overview','treatments','metrics','checkups','vaccinations','hygiene','trash'].includes(view) && activeRecords(state).length) {
+  if (!['finances','topics','overview','treatments','metrics','checkups','vaccinations','hygiene','trash'].includes(view) && activeRecords(state).length) {
     const items = [{ id:'all', name:'All topics' }, ...TOPICS.filter(topic => counts[topic.id])];
     items.forEach(topic => {
       const button = el('button', `filter-chip${activeTopic === topic.id ? ' active' : ''}`, topic.name);
@@ -190,7 +184,7 @@ function renderCollection() {
   const content = $('#collection-content');
   content.replaceChildren();
   $('#results-summary').textContent = '';
-  if(view==='expenses'){expensesUI.render(content);return;}
+  if(view==='finances'){expensesUI.render(content);return;}
   if(view==='trash'){recordUI.renderTrash(content);return;}
   if(view==='vaccinations'||view==='hygiene'){careUI.render(content,view==='vaccinations'?'vaccine':'hygiene');return;}
   if (!activeRecords(state).length) {if(state.records.some(isTrashed)){const empty=el('div','empty-state'),link=el('a','button button-secondary','Open Trash');link.href='#trash';empty.append(el('h3','','Your records are in Trash.'),el('p','','Restore a record to return it to your archive.'),link);content.append(empty);}else content.append(emptyLibrary());return;}
@@ -257,10 +251,6 @@ function renderCollection() {
 }
 function renderOverview(content) {
   const archive=archiveProjection(state);
-  const heading = el('div','overview-intro');
-  heading.append(el('p','','A connected view of the history you’ve recorded. Open any source number to read the full original note.'));
-  if(state.coverage?.snapshotDate)heading.append(el('span','snapshot-badge',readableDate(state.coverage.snapshotDate)));
-  content.append(heading);
   const actions=el('div','overview-actions');
   for(const [route,label,symbol] of [['metrics','Track your health indicators','flask'],['checkups','See visits and screenings','calendar'],['vaccinations','Vaccination calendar','calendar'],['hygiene','Replacement reminders','leaf']]){const link=el('a','overview-action');link.href='#'+route;const image=el('span');image.innerHTML=icon(symbol);link.append(image,el('strong','',label));actions.append(link);}content.append(actions);
   const latest = el('section','latest-panel');
@@ -281,7 +271,13 @@ function renderOverview(content) {
     const header=el('tr');[(panel.rows[0]?.analyte?'Test':'Sample date'),'Result','Reference interval','Source'].forEach(label=>{const cell=el('th','',label);cell.scope='col';header.append(cell);});const head=el('thead');head.append(header);table.append(head);
     const body=el('tbody');panel.rows.forEach(row=>{const tr=el('tr');const date=el('td','',row.analyte || readableDate(row.date));const value=el('td','');value.append(el('strong','',row.value),el('span','result-unit',row.unit));const reference=el('td','reference-interval',row.reference);const source=el('td');source.append(sourceButtons([row.sourceId]));tr.append(date,value,reference,source);body.append(tr);});table.append(body);scroll.append(table);section.append(scroll);labs.append(section);
   });content.append(labs);
-  const coverage=el('div','coverage-panel');const symbol=el('span');symbol.innerHTML=icon('file');const copy=el('div');const reviewed=Number(state.coverage?.reviewedImages||0),pdfs=Number(state.coverage?.searchablePDFs||0);copy.append(el('strong','','Every original stays connected.'),el('p','',getLanguage()==='ru'?`Все исходные сообщения и файлы сохранены. Разобрано изображений: ${reviewed}; PDF с поиском по тексту: ${pdfs}. Неразборчивая рукопись отмечена для проверки. Записи и оригиналы хранятся в закрытом R2.`:`Every source message and file is preserved. Images reviewed: ${reviewed}; searchable PDFs: ${pdfs}. Unclear handwriting is marked for review. Records and originals are stored in private R2.`));coverage.append(symbol,copy);content.append(coverage);
+}
+function openArchiveInfo(){
+ const dialog=el('dialog','modal archive-info'),title=el('h2','',translateUI('About this library'));title.id='archive-info-title';dialog.setAttribute('aria-labelledby',title.id);dialog.append(title);
+ const records=activeRecords(state),files=new Set(allDocuments().map(({attachment})=>attachment.url||attachment.name)).size;dialog.append(el('p','archive-note',getLanguage()==='ru'?`Записей: ${records.length}. Исходных вложений: ${files}.`:`Records: ${records.length}. Original attachments: ${files}.`));
+ if(state.coverage?.firstPosted&&state.coverage?.lastPosted)dialog.append(el('p','archive-note',readableDate(state.coverage.firstPosted)+' — '+readableDate(state.coverage.lastPosted)));
+ const reviewed=Number(state.coverage?.reviewedImages||0),pdfs=Number(state.coverage?.searchablePDFs||0);dialog.append(el('p','archive-note',getLanguage()==='ru'?`Все исходные сообщения и файлы сохранены. Разобрано изображений: ${reviewed}; PDF с поиском по тексту: ${pdfs}. Неразборчивая рукопись отмечена для проверки. Записи и оригиналы хранятся в закрытом R2.`:`Every source message and file is preserved. Images reviewed: ${reviewed}; searchable PDFs: ${pdfs}. Unclear handwriting is marked for review. Records and originals are stored in private R2.`));
+ const actions=el('div','form-actions'),help=el('button','button button-secondary',translateUI('Import & help')),close=el('button','button button-primary',translateUI('Close'));help.type=close.type='button';help.addEventListener('click',()=>{dialog.close();openImport();});close.addEventListener('click',()=>dialog.close());actions.append(help,close);dialog.append(actions);dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);openDialog(dialog);
 }
 function renderDocuments(content) {
   const matchingRecords=filterRecords(state.records,{query:$('#search').value,topic:activeTopic,sort:$('#sort').value});
@@ -612,7 +608,7 @@ async function importFiles(fileList) {
 
 function closeMenu() { $('#sidebar').classList.remove('open'); $('#menu-scrim').hidden = true; $('#menu-button').setAttribute('aria-expanded','false'); }
 function navigate() {
-  const requested = location.hash.slice(1);
+  const requested = location.hash.slice(1)==='expenses'?'finances':location.hash.slice(1);
   if (!Object.hasOwn(viewTitles,requested)) { if (requested !== 'main') { view = 'overview'; renderCollection(); } return; }
   view = requested; pageLimit = 60;
   if (view === 'topics') activeTopic = 'all';
@@ -620,6 +616,7 @@ function navigate() {
   renderCollection(); closeMenu();window.scrollTo({top:0});
 }
 document.querySelectorAll('[data-import]').forEach(button => button.addEventListener('click',openImport));
+document.querySelectorAll('[data-about]').forEach(button=>button.addEventListener('click',openArchiveInfo));
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click',() => button.closest('dialog').close()));
 document.querySelectorAll('dialog').forEach(dialog => {
   dialog.addEventListener('close',() => { lastDialogFocus?.focus(); });
@@ -635,7 +632,7 @@ $('#list-view').addEventListener('click',() => setLayout('list'));
 function setLayout(value) { layout = value; for (const name of ['grid','list']) { $(`#${name}-view`).classList.toggle('selected',name===value); $(`#${name}-view`).setAttribute('aria-pressed',String(name===value)); } renderCollection(); }
 document.addEventListener('keydown',event => {
   if (event.key === 'Escape') closeMenu();
-  if (event.key === '/' && !['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault();if(view==='expenses'){document.querySelector('[name="expenseText"]')?.focus();return;} if(['topics','overview'].includes(view)) {location.hash='library';view='library';renderCollection();} $('#search').focus(); }
+  if (event.key === '/' && !['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName) && !document.querySelector('dialog[open]')) { event.preventDefault();if(view==='finances'){document.querySelector('[name="expenseText"]')?.focus();return;} if(['topics','overview'].includes(view)) {location.hash='library';view='library';renderCollection();} $('#search').focus(); }
 });
 $('#import-file').addEventListener('change',event => importFiles(event.target.files));
 for (const event of ['dragenter','dragover']) $('#dropzone').addEventListener(event,e => { e.preventDefault(); $('#dropzone').classList.add('dragging'); });

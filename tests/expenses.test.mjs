@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {financeDefaults,normalizeFinance,parseExpenseAmount,expenseAmountText,getFinance,saveExpense,saveExpenseBatch,saveFinanceEntity,archiveFinanceEntity,deleteExpense,filterExpenses,expenseTotals,expenseBreakdown,expenseMonths,mergeFinanceData,expenseCsv} from '../dist/assets/expenses.js';
+import {financeSummary,financeTargetBalance,financeMonthSeries} from '../dist/assets/expenses.js';
 import {parseExpenseText} from '../dist/assets/expenses-text.js';
 import {mergeLegacyArchive,enrichArchive,createCloudArchive} from '../dist/assets/cloud.js';
 import {ArchiveData} from '../worker/archive.js';
@@ -88,4 +89,45 @@ test('R2 persists expenses and learned rules across restarts; stale saves and lo
  const {finance,...missing}=reloaded;await assert.rejects(b.save(missing),error=>error.status===409);const dropped=structuredClone(reloaded);dropped.finance.expenses=[];await assert.rejects(b.save(dropped),error=>error.status===409);
  const invalid=structuredClone(reloaded);invalid.finance.expenses[0].amountMinor=-1;await assert.rejects(b.save(invalid),error=>error.status===400);
  assert.equal((await handleRequest(f.makeRequest('/api/archive'),f.env)).status,401);assert.equal(JSON.parse(new TextDecoder().decode(f.bucket.objects.get('archive/state.json').bytes)).state.finance.expenses.length,1);
+});
+test('legacy expense archives migrate without changing amounts, identities, notes or medical data',()=>{
+ const state=saveExpense(sample(),input(),today),legacy=structuredClone(state.finance);legacy.version=1;legacy.categories=legacy.categories.filter(item=>item.kind==='expense').map(({kind,...item})=>item);legacy.expenses=legacy.expenses.map(({kind,direction,...item})=>item);delete legacy.goals;delete legacy.investments;
+ const migrated=normalizeFinance(legacy);assert.equal(migrated.version,2);assert.equal(migrated.expenses[0].id,state.finance.expenses[0].id);assert.equal(migrated.expenses[0].amountMinor,125050);assert.equal(migrated.expenses[0].kind,'expense');assert.equal(migrated.expenses[0].direction,'out');assert.ok(migrated.categories.some(item=>item.kind==='income'));assert.equal(legacy.version,1);
+});
+test('income, expenses and internal saving or investment flows remain separate in totals and charts',()=>{
+ let state=sample();for(const data of [{kind:'income',amount:'5000',categoryId:'category:salary'},{kind:'expense',amount:'1000'},{kind:'saving',amount:'2000',categoryId:'category:saving'},{kind:'saving',direction:'out',amount:'500',categoryId:'category:saving'},{kind:'investment',amount:'1000',categoryId:'category:investment'},{kind:'investment',direction:'out',amount:'200',categoryId:'category:investment'},{kind:'income',amount:'10',currency:'USD',categoryId:'category:gift'}])state=saveExpense(state,input(data),today);
+ const summary=financeSummary(filterExpenses(state)),kzt=summary.find(item=>item.currency==='KZT');assert.equal(kzt.incomeMinor,500000);assert.equal(kzt.expenseMinor,100000);assert.equal(kzt.savingMinor,150000);assert.equal(kzt.investmentMinor,80000);assert.equal(kzt.netMinor,400000);assert.equal(kzt.freeFlowMinor,170000);assert.equal(summary.find(item=>item.currency==='USD').incomeMinor,1000);
+ assert.equal(filterExpenses(state,{kind:'income'}).length,2);const months=financeMonthSeries(state,{currency:'KZT'},'2026-11');assert.equal(months.at(-1).incomeMinor,500000);assert.equal(months.at(-1).savingMinor,150000);
+});
+test('savings goals combine opening amounts and later flows without counting earlier history twice',()=>{
+ const goal=saveFinanceEntity(sample(),'goals',{name:'Trip',currency:'KZT',target:'10000',opening:'500',openingDate:'2026-11-20'},stamp),goalId=goal.id;let state=goal.state;
+ for(const data of [{date:'2026-11-19',amount:'100'},{date:'2026-11-21',amount:'1000'},{date:'2026-11-22',amount:'200',direction:'out'}])state=saveExpense(state,input({...data,kind:'saving',goalId,categoryId:'category:saving'}),today);
+ assert.equal(financeTargetBalance(state,'goals',goalId),130000);const withdrawal=state.finance.expenses.at(-1);assert.equal(financeTargetBalance(deleteExpense(state,withdrawal.id),'goals',goalId),150000);assert.equal(financeTargetBalance(deleteExpense(deleteExpense(state,withdrawal.id),withdrawal.id,true),'goals',goalId),130000);
+ const zero=saveFinanceEntity(sample(),'goals',{name:'All history',currency:'KZT',target:'5000',opening:'0',openingDate:today},stamp);state=saveExpense(zero.state,input({kind:'saving',goalId:zero.id,categoryId:'category:saving',date:'2026-11-10',amount:'100'}),today);assert.equal(financeTargetBalance(state,'goals',zero.id),10000);
+});
+test('investment capital and dated manual valuations are independent, validated and recoverable',()=>{
+ const asset=saveFinanceEntity(sample(),'investments',{name:'ETF',currency:'USD',type:'fund',opening:'100',openingDate:'2026-11-20',valuation:'140',valuationDate:today},stamp);let state=saveExpense(asset.state,input({kind:'investment',investmentId:asset.id,currency:'USD',amount:'50',categoryId:'category:investment'}),today);state=saveExpense(state,input({kind:'investment',direction:'out',investmentId:asset.id,currency:'USD',amount:'20',categoryId:'category:investment'}),today);
+ assert.equal(financeTargetBalance(state,'investments',asset.id),13000);assert.equal(state.finance.investments[0].valuationMinor,14000);state=saveFinanceEntity(state,'investments',{id:asset.id,valuation:'0',valuationDate:today},stamp).state;assert.equal(state.finance.investments[0].valuationMinor,0);assert.equal(financeTargetBalance(state,'investments',asset.id),13000);
+ assert.throws(()=>saveExpense(state,input({kind:'investment',investmentId:asset.id,currency:'KZT',categoryId:'category:investment'}),today),/finance_target/);
+ assert.throws(()=>saveFinanceEntity(state,'investments',{id:asset.id,valuation:'10',valuationDate:'2026-12-01'},stamp),/finance_date/);
+ state=archiveFinanceEntity(state,'investments',asset.id);assert.throws(()=>saveExpense(state,input({kind:'investment',investmentId:asset.id,currency:'USD',categoryId:'category:investment'}),today),/finance_target/);assert.equal(state.finance.expenses.length,2);
+});
+test('text entry routes mixed income, expenses, savings goals and investment assets automatically',()=>{
+ let created=saveFinanceEntity(sample(),'goals',{name:'Отпуск',currency:'KZT',target:'100000',opening:'0',openingDate:today},stamp),state=created.state,goalId=created.id;created=saveFinanceEntity(state,'investments',{name:'ETF',currency:'USD',type:'fund',opening:'0',openingDate:today},stamp);state=created.state;
+ const parsed=parseExpenseText(state,'Зарплата 300000 тенге наличными\nКофе 900 тенге наличными\nОтложила в Отпуск 20000 тенге наличными\nВложила в ETF 100 USD наличными',today);
+ assert.deepEqual(parsed.rows.map(row=>row.kind),['income','expense','saving','investment']);assert.equal(parsed.rows[0].categoryId,'category:salary');assert.equal(parsed.rows[2].goalId,goalId);assert.equal(parsed.rows[3].investmentId,created.id);assert.ok(parsed.rows.every(row=>!row.unsupported));state=saveExpenseBatch(state,parsed.rows,today);assert.equal(state.finance.expenses.length,4);assert.equal(financeTargetBalance(state,'goals',goalId),2000000);
+});
+test('income refunds and dividends are not expenses; savings withdrawals are not income',()=>{
+ const parsed=parseExpenseText(sample(),'Возврат за кофе 900\nДивиденды ETF 10 USD\nСняла с накоплений 5000 тенге\nПеревод 1000',today);assert.deepEqual(parsed.rows.map(row=>row.kind),['income','income','saving','expense']);assert.equal(parsed.rows[0].categoryId,'category:refund');assert.equal(parsed.rows[1].categoryId,'category:interest');assert.equal(parsed.rows[2].direction,'out');assert.equal(parsed.rows[3].unsupported,true);
+ const header=parseExpenseText(sample(),'Поступления:\nФриланс 5000',today);assert.equal(header.rows.length,1);assert.equal(header.rows[0].kind,'income');assert.equal(header.rows[0].categoryId,'category:freelance');
+ assert.equal(parseExpenseText(sample(),'Кофе 900',today,{defaultKind:'saving'}).rows[0].kind,'expense');
+});
+test('backups keep savings goals, investment values and typed categories; CSV identifies every flow',()=>{
+ const goal=saveFinanceEntity(sample(),'goals',{name:'Trip',currency:'KZT',target:'10000',opening:'0',openingDate:today},stamp),state=saveExpense(goal.state,input({kind:'saving',goalId:goal.id,categoryId:'category:saving',amount:'500'}),today),archived=archiveFinanceEntity(state,'goals',goal.id),merged={...archived,...mergeFinanceData(archived,state)};
+ assert.equal(merged.finance.goals.length,1);assert.ok(merged.finance.goals[0].archivedAt);assert.equal(merged.finance.expenses[0].kind,'saving');assert.equal(enrichArchive(sample(),merged).finance.goals[0].id,goal.id);const csv=expenseCsv(state,{},'ru');assert.match(csv,/"Тип"/);assert.match(csv,/"Накопления"/);assert.match(csv,/"Пополнение"/);assert.match(csv,/"Trip"/);assert.match(csv,/"500.00"/);
+});
+test('all financial data persists in R2; missing goal IDs and malformed flows are rejected',async()=>{
+ const f=await authFixture({seed:sample()}),{cookie}=await f.login(),fetchImpl=(path,options={})=>handleRequest(new Request(origin+path,{...options,headers:{...Object.fromEntries(new Headers(options.headers)),Cookie:cookie,Origin:origin}}),f.env),a=createCloudArchive({origin,fetchImpl});let state=await a.load();const goal=saveFinanceEntity(state,'goals',{name:'Trip',currency:'KZT',target:'10000',opening:'0',openingDate:today},stamp);state=saveExpenseBatch(goal.state,[input({kind:'income',categoryId:'category:salary',amount:'1000'}),input({kind:'saving',categoryId:'category:saving',amount:'100'})],today);await a.save(state);
+ const restarted=new ArchiveData(objectContext(f.dataStorage),f.env);f.env.ARCHIVE_DATA.get=()=>({fetch:request=>restarted.fetch(request)});state=await a.load();assert.equal(state.finance.version,2);assert.equal(state.finance.goals[0].id,goal.id);assert.deepEqual(state.finance.expenses.map(item=>item.kind),['income','saving']);assert.equal(state.records[0].notes,'Keep this note');
+ const dropped=structuredClone(state);dropped.finance.goals=[];await assert.rejects(a.save(dropped),error=>error.status===409);const malformed=structuredClone(state);malformed.finance.expenses[0].direction='out';await assert.rejects(a.save(malformed),error=>error.status===400);assert.equal((await a.load()).finance.expenses.length,2);
 });

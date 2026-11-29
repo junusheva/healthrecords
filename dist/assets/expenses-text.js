@@ -14,6 +14,15 @@ const EXPENSE_CATEGORY_WORDS={
  leisure:/кино|театр|концерт|книг|развлеч|подписк|cinema|theater|concert|book|netflix|spotify/iu,
  travel:/отел|гостиниц|авиабил|самолет|путешеств|hotel|flight|travel|airbnb|booking/iu
 };
+const FINANCE_INCOME_WORDS={salary:/зарплат|salary|payroll/iu,freelance:/подработ|фриланс|freelance|проект/iu,gift:/подар|gift/iu,interest:/дивиденд|процент|dividend|interest/iu,refund:/возврат|refund/iu};
+function financeTextKind(text,fallback){
+ if(/зарплат|доход|поступлен|получил[аи]?|пришл[ои]|подарили|возврат|дивиденд|salary|income|received|payroll|refund|dividend/iu.test(text))return 'income';
+ if(/накоплен|сбережен|отложил|копилк|savings|saved|save for/iu.test(text))return 'saving';
+ if(/инвест|акци[йияю]|облигац|депозит|\betf\b|investment|invested|stocks?|bonds?|deposit|crypto|биткоин|bitcoin/iu.test(text))return 'investment';
+ if(Object.values(EXPENSE_CATEGORY_WORDS).some(regex=>regex.test(text)))return 'expense';
+ return fallback;
+}
+const financeTextTarget=(finance,kind,text)=>{const key=' '+expenseTextKey(text)+' ';return finance[kind==='saving'?'goals':'investments'].filter(item=>!item.archivedAt&&key.includes(' '+expenseTextKey(item.name)+' '));};
 const expenseOffsetDate=(today,days)=>{const value=new Date(today+'T12:00:00Z');value.setUTCDate(value.getUTCDate()+days);return value.toISOString().slice(0,10);};
 function expenseDateFromText(text,today){
  const year=today.slice(0,4),matches=[];let date=null;
@@ -51,10 +60,10 @@ function expenseSegments(text){
  const initial=text.replace(/(?<!тыс|руб|тг|г)\.\s+(?=\p{L})/giu,'\n').split(/\n+|;|,\s+(?!\d)/u).map(value=>value.trim()).filter(Boolean),result=[];
  for(const part of initial){const pieces=part.split(/\s+(?:и|and)\s+/iu);let buffer='';for(const piece of pieces){if(buffer&&[buffer,piece].every(value=>[...expenseDateFromText(value,'2026-01-01').masked.matchAll(EXPENSE_MONEY)].length>0)){result.push(buffer);buffer=piece;}else buffer=buffer?buffer+' и '+piece:piece;}if(buffer)result.push(buffer);}return result;
 }
-export function parseExpenseText(state,text,today){
+export function parseExpenseText(state,text,today,{defaultKind='expense'}={}){
  if(typeof text!=='string'||!text.trim()||text.length>6000||!financeDate(today))throw Error('expense_text');
  const finance=getFinance(state),rows=[],proposed=new Map(),seen=new Set(finance.expenses.filter(item=>!item.deletedAt).map(expenseDuplicateKey));
- let context={date:today,currency:finance.currency,accountId:null,currencyExplicit:false};
+ let context={date:today,currency:finance.currency,accountId:null,currencyExplicit:false,kind:defaultKind};
  for(const sourceText of expenseSegments(text)){
   if(rows.length>=50)throw Error('expense_text_many');
   const dated=expenseDateFromText(sourceText,today),currencies=expenseCurrencies(dated.masked),explicitCurrency=[...new Set(currencies.found.map(item=>item.currency))];
@@ -62,27 +71,33 @@ export function parseExpenseText(state,text,today){
   const account=expenseAccountFromText(currencies.masked,finance,currency);
   if(!explicitCurrency.length&&!context.currencyExplicit&&account.explicit)currency=finance.accounts.find(item=>item.id===account.accountId)?.currency||currency;
   if(account.proposed&&!proposed.has(account.proposed.id))proposed.set(account.proposed.id,account.proposed);
+  const headerKind=({расходы:'expense',expense:'expense',expenses:'expense',поступления:'income',доходы:'income',income:'income',накопления:'saving',savings:'saving',инвестиции:'investment',investments:'investment'})[expenseTextKey(sourceText)];
+  const kind=headerKind||financeTextKind(sourceText,context.kind),direction=['saving','investment'].includes(kind)&&/снял|забрал|вывел|продал|withdraw|sold|sell|снятие/iu.test(sourceText)?'out':kind==='expense'?'out':'in';
+  const targetCandidates=['saving','investment'].includes(kind)?financeTextTarget(finance,kind,sourceText):[];let target=targetCandidates.length===1?targetCandidates[0]:null;
+  if(target&&!explicitCurrency.length)currency=target.currency;
   let masked=account.masked.replace(/\b\d{1,2}:\d{2}\b/g,' ').replace(/(?:[*•xх]{2,}\s*|(?:карта|карты|картой|card)\s*)\d{4}\b/giu,' ');
+  if(target){const escaped=target.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');masked=masked.replace(new RegExp(escaped,'giu'),' ');}
   const numbers=[...masked.matchAll(EXPENSE_MONEY)].filter(match=>!/[\d.,]/u.test(masked[match.index-1]||'')&&!/[\d.,]/u.test(masked[match.index+match[0].length]||'')&&!/^\s*(?:%|штук|шт\b|позици)/iu.test(masked.slice(match.index+match[0].length)));
   const headerRemainder=masked.replace(/(?:^|\s)(?:с|со|карта|карты|картой|with|from|card)(?=\s|$)/giu,' ').replace(/[\s:—–,.-]/gu,'');
-  if(!numbers.length&&(/:\s*$/.test(sourceText)||!headerRemainder)&&(dated.found||explicitCurrency.length||account.explicit)){context={date:dated.found?dated.date:context.date,currency,accountId:account.explicit?account.accountId:context.accountId,currencyExplicit:explicitCurrency.length===1||context.currencyExplicit};continue;}
+  if(!numbers.length&&(headerKind||(/:\s*$/.test(sourceText)||!headerRemainder)&&(dated.found||explicitCurrency.length||account.explicit))){context={date:dated.found?dated.date:context.date,currency,accountId:account.explicit?account.accountId:context.accountId,currencyExplicit:explicitCurrency.length===1||context.currencyExplicit,kind};continue;}
   const warnings=[];let amount='';
   if(numbers.length===1){try{amount=expenseAmountText(expenseTextAmount(numbers[0][0]));parseExpenseAmount(amount);}catch{warnings.push('amount_invalid');}}
   else warnings.push(numbers.length?'amount_ambiguous':'amount_missing');
   if(dated.found)context.date=dated.date;if(explicitCurrency.length===1)context.currency=currency;
   const date=dated.found?dated.date:context.date;if(!financeDate(date)||date>today)warnings.push('date_invalid');
   if(explicitCurrency.length>1)warnings.push('currency_ambiguous');
+  if(targetCandidates.length>1)warnings.push('target_ambiguous');if(target&&target.currency!==currency){target=null;warnings.push('target_currency');}
   if(account.warning)warnings.push(account.warning);
   const accountId=account.explicit?account.accountId:context.accountId||account.accountId;
   let merchant=masked;for(const match of [...numbers].reverse())merchant=merchant.slice(0,match.index)+' '+merchant.slice(match.index+match[0].length);
   merchant=merchant.replace(/(?:^|\s)(?:потратила|потратил|оплатила|оплатил|купила|купил|расходы?|spent|paid)(?=\s|$)/giu,' ').replace(/(?:^|\s)(?:с\s+карты|с\s+карта|картой|карта|карты|card|with|from)(?=\s|$)/giu,' ').replace(/^[\s:—–,.-]+|[\s:—–,.-]+$/gu,'').replace(/^(?:на|за|с|в|for|at)\s+/iu,'').replace(/\s+(?:на|за|с|в|по|with|from|for|at)$/iu,'').replace(/\s+/g,' ').trim().slice(0,120);
-  const pattern=expenseTextKey(merchant),learned=finance.rules.find(item=>item.pattern===pattern&&finance.categories.some(category=>category.id===item.categoryId&&!category.archivedAt));
-  let category=learned?finance.categories.find(item=>item.id===learned.categoryId):finance.categories.find(item=>!item.archivedAt&&[item.name,item.nameEn].filter(Boolean).some(name=>expenseTextKey(name)===pattern));
-  if(!category)for(const [id,regex]of Object.entries(EXPENSE_CATEGORY_WORDS))if(regex.test(merchant)){category=finance.categories.find(item=>item.id==='category:'+id&&!item.archivedAt);if(category)break;}
-  if(!category){category=finance.categories.find(item=>item.id==='category:other'&&!item.archivedAt)||finance.categories.find(item=>!item.archivedAt);warnings.push('category_default');}
-  const unsupported=/возврат|перевод|доход|зарплат|refund|transfer|income/iu.test(sourceText)||numbers.some(match=>/[-−]/u.test(masked[match.index-1]||''));
+  const pattern=expenseTextKey(merchant),learned=finance.rules.find(item=>item.kind===kind&&item.pattern===pattern&&finance.categories.some(category=>category.id===item.categoryId&&!category.archivedAt));
+  let category=learned?finance.categories.find(item=>item.id===learned.categoryId):finance.categories.find(item=>item.kind===kind&&!item.archivedAt&&[item.name,item.nameEn].filter(Boolean).some(name=>expenseTextKey(name)===pattern));
+  if(!category)for(const [id,regex]of Object.entries(kind==='income'?FINANCE_INCOME_WORDS:kind==='expense'?EXPENSE_CATEGORY_WORDS:{}))if(regex.test(merchant)){category=finance.categories.find(item=>item.id==='category:'+id&&!item.archivedAt);if(category)break;}
+  if(!category){category=finance.categories.find(item=>item.id==='category:'+({expense:'other',income:'income-other',saving:'saving',investment:'investment'}[kind])&&!item.archivedAt)||finance.categories.find(item=>item.kind===kind&&!item.archivedAt);if(kind==='expense'||kind==='income')warnings.push('category_default');}
+  const unsupported=(/перевод|перевел|перевела|transfer/iu.test(sourceText)&&!['saving','investment'].includes(kind))||numbers.some(match=>/[-−]/u.test(masked[match.index-1]||''));
   if(unsupported)warnings.push('expense_only');
-  const row={sourceText,date:date||'',amount,currency,accountId,categoryId:category?.id||'',merchant:merchant||'',note:'',warnings,unsupported};
+  const row={sourceText,kind,direction,date:date||'',amount,currency,accountId,categoryId:category?.id||'',...(kind==='saving'&&target?{goalId:target.id}:{}),...(kind==='investment'&&target?{investmentId:target.id}:{}),merchant:merchant||'',note:'',warnings,unsupported};
   if(amount){const key=expenseDuplicateKey({...row,amountMinor:parseExpenseAmount(amount)});row.duplicate=seen.has(key);seen.add(key);}
   rows.push(row);
  }
